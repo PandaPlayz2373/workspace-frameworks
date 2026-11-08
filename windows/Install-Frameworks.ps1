@@ -112,7 +112,7 @@ old alias for ``frame`` and still works.) ``frame "<Name>"`` creates a NEW works
 folder; ``frame update`` refreshes the registry and the installed files.
 
 The registry lives at ``%USERPROFILE%\.frameworks``, a clone of
-``trifactorscalingllc/workspace-frameworks``. Applying a framework is **additive** —
+``PandaPlayz2373/workspace-frameworks``. Applying a framework is **additive** —
 it never overwrites, moves or deletes, and it refuses outright rather than merging
 into a directory you already own.
 

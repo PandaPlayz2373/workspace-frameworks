@@ -33,7 +33,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$TemplateRepo = 'https://github.com/trifactorscalingllc/workspace-frameworks.git'
+$TemplateRepo = 'https://github.com/PandaPlayz2373/workspace-frameworks.git'
 $TemplateDir  = Join-Path $env:USERPROFILE '.frameworks'
 # Reuse a clone made under the old name rather than downloading a second copy.
 # GitHub redirects the old URL, so the existing checkout still pulls fine.
