@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -163,6 +164,78 @@ def check_no_modal() -> None:
         check("no Modal receivers", PASS)
 
 
+# Directories under execution/ whose .py files are not ours to compile.
+_SKIP_DIRS = {"__pycache__", ".venv", ".tmp", "node_modules"}
+
+
+def _layer3_sources() -> list[Path]:
+    """Every Python file the execution layer actually owns."""
+    return [
+        p for p in sorted(config.EXECUTION_DIR.rglob("*.py"))
+        if not any(part in _SKIP_DIRS for part in p.parts)
+    ]
+
+
+def check_python_compiles() -> None:
+    """Every Layer 3 script must parse.
+
+    The Node half of the fleet gets this from `node --check` before any deploy.
+    Python had no equivalent, so a script with a syntax error passed preflight
+    clean and then failed at 3am inside a launchd run — the exact "errors
+    compound" failure the 3-layer split exists to prevent. Uses the builtin
+    compile(), not py_compile, so the audit writes no .pyc as a side effect.
+    """
+    sources = _layer3_sources()
+    broken: list[str] = []
+    for p in sources:
+        rel = str(p.relative_to(config.ROOT))
+        try:
+            compile(p.read_text(encoding="utf-8"), str(p), "exec")
+        except SyntaxError as exc:
+            broken.append(f"{rel}:{exc.lineno}: {exc.msg}")
+        except (OSError, UnicodeDecodeError) as exc:
+            broken.append(f"{rel}: unreadable ({exc})")
+
+    if broken:
+        check("Layer 3 Python compiles", FAIL, "; ".join(broken[:5]))
+    elif not sources:
+        # A scan that found nothing is a broken scan, not a clean tree. Say so
+        # rather than reporting an all-clear nobody earned.
+        check("Layer 3 Python compiles", WARN, "no .py files found under execution/")
+    else:
+        check("Layer 3 Python compiles", PASS, f"{len(sources)} files parse")
+
+
+def check_python_lint() -> None:
+    """Optional: ruff catches the undefined name that a parse check cannot.
+
+    ruff is deliberately NOT in requirements.txt — that file is kept thin on
+    purpose — so this probes PATH the way check_cli_present does and degrades
+    to a skip when the tool is absent. Findings are WARN, never FAIL: lint
+    taste should not be able to block a run that is otherwise sound.
+    """
+    ruff = shutil.which("ruff")
+    if not ruff:
+        check("Layer 3 Python lint", PASS, "ruff not on PATH — optional lint skipped")
+        return
+    try:
+        proc = subprocess.run(
+            [ruff, "check", "--quiet", str(config.EXECUTION_DIR)],
+            capture_output=True, text=True, timeout=60,
+            cwd=str(config.ROOT), encoding="utf-8", errors="replace",
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        check("Layer 3 Python lint", WARN, str(exc))
+        return
+
+    if proc.returncode == 0:
+        check("Layer 3 Python lint", PASS, "ruff clean")
+    else:
+        lines = [ln for ln in (proc.stdout or proc.stderr).strip().splitlines() if ln.strip()]
+        check("Layer 3 Python lint", WARN,
+              f"{len(lines)} finding(s); first: {lines[0][:160]}" if lines else "ruff reported an error")
+
+
 def check_cli_present() -> None:
     try:
         proc = subprocess.run(
@@ -223,6 +296,8 @@ def main() -> int:
     check_no_sdk_imports()
     check_no_model_flags()
     check_no_modal()
+    check_python_compiles()
+    check_python_lint()
     check_billed_api_gate()
     check_builder_strips()
     check_cli_present()

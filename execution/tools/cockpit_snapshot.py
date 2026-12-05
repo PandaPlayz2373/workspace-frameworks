@@ -19,6 +19,7 @@ import argparse
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -305,11 +306,34 @@ def main() -> int:
     args = ap.parse_args()
 
     want = set(args.section or ["tasks", "content", "social", "inbox", "health"])
-    tasks = section_tasks() if "tasks" in want else {"ok": False, "skipped": True}
-    content = section_content() if "content" in want else {"ok": False, "skipped": True}
-    social = section_social(args.days, args.insights) if "social" in want else {"ok": False, "skipped": True}
-    inbox = section_inbox(args.inbox_limit) if "inbox" in want else {"ok": False, "skipped": True}
-    health = section_health() if "health" in want else {"ok": True, "items": []}
+
+    # Each section shells out to a tool that then waits on a network round trip,
+    # and no section reads another's result -- so they wait concurrently rather
+    # than in turn. Wall clock becomes the slowest section instead of the sum of
+    # all five. Nothing here is CPU-bound, so the GIL is irrelevant: every thread
+    # releases it the moment it blocks on the subprocess.
+    #
+    # run_tool() already returns an error envelope rather than raising, and each
+    # section degrades independently by design, so a dead section still yields
+    # its own {"ok": false} exactly as it did serially. Per-call timeouts live
+    # inside run_tool and are unchanged.
+    skipped = {"ok": False, "skipped": True}
+    jobs = {
+        "tasks": section_tasks,
+        "content": section_content,
+        "social": lambda: section_social(args.days, args.insights),
+        "inbox": lambda: section_inbox(args.inbox_limit),
+        "health": section_health,
+    }
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        futures = {name: pool.submit(fn) for name, fn in jobs.items() if name in want}
+        done = {name: fut.result() for name, fut in futures.items()}
+
+    tasks = done.get("tasks", skipped)
+    content = done.get("content", skipped)
+    social = done.get("social", skipped)
+    inbox = done.get("inbox", skipped)
+    health = done.get("health", {"ok": True, "items": []})
 
     print(json.dumps({
         "ok": True,

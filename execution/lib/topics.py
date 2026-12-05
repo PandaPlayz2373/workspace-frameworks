@@ -40,6 +40,22 @@ PRUNE_DIRS = frozenset({
     ".cache", ".DS_Store", "chrome-headless-shell", ".terraform",
 })
 
+# Pruned ONLY when sweeping the whole home directory (inbound_symlinks). Not
+# added to PRUNE_DIRS because that set is also applied *inside* a project, where
+# a folder called `Library` is a legitimate part of the tree.
+#
+# Measured 2026-09-01 against /Users/tfs/tom: the home sweep took **657s**, which
+# was 99.9% of the entire preflight_topic run (every other probe combined: 0.5s).
+# Pruning Library + Applications takes it to 35.7s — an 18x speedup that lost no
+# findings (the six sibling bots borrowing tom/bot/node_modules still show up).
+# macOS keeps a symlink farm under ~/Library/Containers/*/Data, and none of it
+# can ever be one project depending on another.
+# `.topic-snapshots` is a correctness fix, not a speed one (it was worth only
+# ~1.2s): it is this tool's OWN backup root, so a clone in there
+# is a backup, not a live dependent, and reporting one raises a `block`-severity
+# dependency_hub finding against a folder nothing actually depends on.
+HOME_PRUNE_DIRS = frozenset({"Library", "Applications", ".topic-snapshots"})
+
 # Files whose *contents* are never read. Matched on the basename of both the
 # link and its target, because `tom-agents/*/.env` is a symlink to `tom/.env`
 # and resolving is the only way to catch that.
@@ -199,7 +215,7 @@ def inbound_symlinks(root: Path, search_depth: int = 3) -> list[dict]:
     """
     root = root.resolve()
     found: list[dict] = []
-    for link in _walk_symlinks(HOME, search_depth):
+    for link in _walk_symlinks(HOME, search_depth, extra_prune=HOME_PRUNE_DIRS):
         try:
             target = Path(os.path.realpath(link))
         except OSError:
@@ -236,11 +252,17 @@ def outbound_symlinks(root: Path) -> list[dict]:
     return found
 
 
-def _walk_symlinks(base: Path, depth: int):
-    """Yield symlinks under ``base``, without descending into pruned dirs."""
+def _walk_symlinks(base: Path, depth: int, extra_prune: frozenset[str] = frozenset()):
+    """Yield symlinks under ``base``, without descending into pruned dirs.
+
+    ``extra_prune`` adds to PRUNE_DIRS for this walk only. It exists so the
+    home-wide sweep can skip the OS-managed trees without changing what gets
+    pruned inside a project — see HOME_PRUNE_DIRS.
+    """
     base = Path(base)
     if not base.is_dir():
         return
+    pruned = PRUNE_DIRS | extra_prune
     stack = [(base, 0)]
     while stack:
         current, level = stack.pop()
@@ -253,7 +275,7 @@ def _walk_symlinks(base: Path, depth: int):
             if entry.is_symlink():
                 yield path
             elif entry.is_dir(follow_symlinks=False):
-                if entry.name in PRUNE_DIRS or entry.name.startswith(".Trash"):
+                if entry.name in pruned or entry.name.startswith(".Trash"):
                     continue
                 # Virtualenvs are named anything (.voicevenv, env311); the marker
                 # file is what actually identifies one.
