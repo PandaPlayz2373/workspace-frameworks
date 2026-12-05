@@ -223,8 +223,10 @@ def doe_briefing(root: Path) -> str:
 
     index = root / "execution" / "INDEX.md"
     if index.exists():
+        # Directives registered as skills are already in Claude's skill list;
+        # listing them again here would pay for them twice.
         lines = [l for l in index.read_text(encoding="utf-8", errors="replace").splitlines()
-                 if l.startswith("- ") or l.startswith("## ")]
+                 if (l.startswith("- ") or l.startswith("## ")) and " · skill /" not in l]
         parts.append("## execution/INDEX.md (check here before writing a script)\n"
                      + _clip("\n".join(lines), INDEX_CAP, "execution/INDEX.md"))
     out = "\n\n".join(parts + notes)
@@ -243,7 +245,9 @@ def main() -> None:
         return
     name = applied(root)
     if name == "doe":
-        print(doe_briefing(root))
+        # DOE_BRIEFING=0 reproduces the DOE 1 session start (benchmarks only).
+        if os.environ.get("DOE_BRIEFING") != "0":
+            print(doe_briefing(root))
         return
     if name or is_established(root):
         return

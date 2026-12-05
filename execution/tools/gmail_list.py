@@ -10,6 +10,10 @@
 # ///
 """List recent Gmail threads as JSON. Read-only — this tool cannot send, draft, label or delete.
 
+Use when: reading recent Gmail threads.
+Run: uv run execution/tools/gmail_list.py --max 20
+Takes: ~2 s
+
 Deliberately separate from send_email.py. That one delivers immediately with no human in the loop
 and has no business being in the same grant as a reader; keeping them apart means a webhook can be
 handed "look at the inbox" without also being handed "mail the world".

@@ -1,5 +1,9 @@
 """Central config: paths, ``.env`` loading, and the billing-var scrub.
 
+Use when: any execution/ script: import it first (paths, .env, billing-var scrub).
+Run: import config
+Takes: instant
+
 Stdlib only, so every core script runs on plain ``python3`` with no venv.
 Importing this module has a side effect on purpose: it deletes
 ``ANTHROPIC_API_KEY`` / ``ANTHROPIC_AUTH_TOKEN`` from the running process. Any

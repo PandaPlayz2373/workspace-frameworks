@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Write one part of an ingest proposal into ``.tmp/ingest/<topic>/``.
 
+Use when: an ingest run writes its proposal.
+Run: python3 execution/tools/stage_proposal.py --topic <name> --part proposal
+Takes: instant
+
 The ``ingest_topic`` directive has to produce prose — a verdict, a directive
 draft — but a headless run holds no general write tool, and granting one would
 let it write anywhere in the workspace. This is the narrow alternative: the only

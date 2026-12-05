@@ -10,6 +10,10 @@
 # ///
 """Write or append rows in a Google Sheet. Prints JSON on stdout.
 
+Use when: writing or appending rows to a Google Sheet.
+Run: uv run execution/tools/update_sheet.py --sheet-id <id> --range A1 --values-json '[[...]]' [--append]
+Takes: ~1 s
+
     # overwrite a range
     python execution/tools/update_sheet.py --sheet-id <id> --range 'Sheet1!A1' \
         --values-json '[["name","email"],["Ada","ada@example.com"]]'

@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Regenerate execution/INDEX.md: one line per script and directive, never hand-written.
+"""Regenerate execution/INDEX.md and the directive skills: one line per recipe, never hand-written.
 
-    python3 execution/index.py            # write execution/INDEX.md
-    python3 execution/index.py --check    # exit 1 if INDEX.md is stale
-    python3 execution/index.py --print    # print, write nothing
+Use when: you added or changed a script in execution/ or a directive.
+Run: python3 execution/index.py
+Takes: under a second
 
-Each line is the path plus the file's first docstring or comment line, so an
-agent can see what already exists before writing a new script. A script with
-no docstring is listed as such, which is the cue to add one.
+--check exits 1 if INDEX.md is stale; --print writes nothing.
+
+Each line comes from the file's recipe header (directives/README.md has the
+shape): what it does, when to use it, the exact command, how long it takes.
+A script with no header is listed as such, which is the cue to add one.
+
+A directive whose frontmatter has `name` and `description` is also registered
+as a project skill: .claude/skills/<name>/SKILL.md, a link to the directive.
+Claude Code lists each skill in ~47 tokens and loads the directive only when a
+request matches it (measured 2026-12-04). Links this script made are kept in
+sync; any other skill folder is left alone.
 
 Stdlib only. The SessionStart hook imports this module to refresh a stale index.
 """
@@ -16,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import sys
 from pathlib import Path
@@ -25,6 +34,45 @@ SCRIPT_EXT = {".py", ".sh", ".js", ".mjs", ".cjs", ".ts", ".ps1"}
 SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "hot"}
 SKIP_FILES = {"__init__.py", "INDEX.md"}
 MAX_DESC = 110
+
+
+FIELDS = ("use when", "run", "takes")
+
+
+def recipe_fields(text: str) -> dict:
+    """`Use when:` / `Run:` / `Takes:` lines from a header, comment marks stripped."""
+    out = {}
+    for line in text.splitlines()[:60]:
+        s = re.sub(r"^\s*(?:#|//|\*|<#)?\s*", "", line)
+        m = re.match(r"(?i)^(use when|run|takes)\s*:\s*(.+)$", s)
+        if m and m.group(1).lower() not in out:
+            out[m.group(1).lower()] = m.group(2).strip().strip("`")
+    return out
+
+
+def frontmatter(text: str) -> dict:
+    if not text.startswith("---\n"):
+        return {}
+    end = text.find("\n---", 4)
+    if end < 0:
+        return {}
+    out = {}
+    for line in text[4:end].splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip():
+            out[key.strip().lower()] = value.strip().strip('"')
+    return out
+
+
+def suffix(fields: dict) -> str:
+    parts = []
+    if fields.get("use when"):
+        parts.append(f"use when {_clip(fields['use when'])}")
+    if fields.get("run"):
+        parts.append(f"run `{fields['run']}`")
+    if fields.get("takes"):
+        parts.append(fields["takes"])
+    return (" · " + " · ".join(parts)) if parts else ""
 
 
 def _clip(text: str) -> str:
@@ -43,14 +91,15 @@ def describe_script(path: Path) -> str:
         except (SyntaxError, ValueError):
             doc = None
         if doc:
-            return _clip(doc.strip().splitlines()[0])
+            return _clip(doc.strip().splitlines()[0]) + suffix(recipe_fields(doc))
+    fields = recipe_fields(text)
     for line in text.splitlines()[:25]:
         s = line.strip()
         if s.startswith("#!") or s.startswith("# ///") or not s:
             continue
         m = re.match(r"^(?:#|//|/\*+|\*|<#|\.SYNOPSIS)\s*(.+?)\s*(?:\*/)?$", s)
         if m and m.group(1).strip() and not m.group(1).startswith(("-*-", "eslint", "@ts-", "requires-python", "dependencies")):
-            return _clip(m.group(1))
+            return _clip(m.group(1)) + suffix(fields)
         if not s.startswith(("#", "//", "/*", "*", "<#")):
             break
     return "(no docstring — add one)"
@@ -58,9 +107,17 @@ def describe_script(path: Path) -> str:
 
 def describe_directive(path: Path) -> str:
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "(unreadable)"
+    fm = frontmatter(text)
+    if fm.get("description"):
+        fields = {"run": fm.get("run", ""), "takes": fm.get("takes", "")}
+        skill = f" · skill /{fm['name']}" if fm.get("name") else ""
+        return _clip(fm["description"]) + suffix(fields) + skill
+    lines = text.splitlines()
+    if fm:
+        lines = text[text.find("\n---", 4) + 4:].splitlines()
     title = ""
     for i, line in enumerate(lines):
         s = line.strip()
@@ -93,6 +150,53 @@ def entries(root: Path) -> tuple[list[str], list[str]]:
                 continue
             directives.append(f"- `{p.relative_to(root).as_posix()}` — {describe_directive(p)}")
     return scripts, directives
+
+
+SKILL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def sync_skills(root: Path) -> list[str]:
+    """Link each directive with name + description into .claude/skills/<name>/SKILL.md.
+
+    Only touches skill folders whose SKILL.md is a link into directives/, so a
+    hand-made skill is never replaced or removed. Copies instead of linking
+    where symlinks are unavailable (Windows without developer mode).
+    """
+    skills = root / ".claude" / "skills"
+    wanted: dict[str, Path] = {}
+    dd = root / "directives"
+    for p in sorted(dd.glob("*.md")) if dd.is_dir() else []:
+        fm = frontmatter(p.read_text(encoding="utf-8", errors="replace"))
+        if fm.get("description") and SKILL_NAME.match(fm.get("name", "")):
+            wanted[fm["name"]] = p
+    made = []
+    if skills.is_dir():
+        for d in skills.iterdir():
+            link = d / "SKILL.md"
+            ours = link.is_symlink() and "directives/" in os.readlink(link)
+            ours = ours or (d / ".from-directive").exists()
+            if ours and d.name not in wanted:
+                for f in d.iterdir():
+                    f.unlink()
+                d.rmdir()
+    for name, src in wanted.items():
+        d = skills / name
+        link = d / "SKILL.md"
+        target = os.path.relpath(src, d)
+        if link.is_symlink() and os.readlink(link) == target:
+            continue
+        if link.exists() and not link.is_symlink() and not (d / ".from-directive").exists():
+            continue  # a hand-made skill by that name wins
+        d.mkdir(parents=True, exist_ok=True)
+        if link.exists() or link.is_symlink():
+            link.unlink()
+        try:
+            link.symlink_to(target)
+        except OSError:
+            link.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+            (d / ".from-directive").write_text(src.name + "\n")
+        made.append(name)
+    return made
 
 
 def render(root: Path) -> str:
@@ -130,7 +234,11 @@ def is_stale(root: Path) -> bool:
 
 
 def write(root: Path) -> bool:
-    """Write INDEX.md if its content changed. Returns True when it wrote."""
+    """Write INDEX.md if its content changed, and sync skills. True when INDEX changed."""
+    try:
+        sync_skills(root)
+    except OSError:
+        pass
     text = render(root)
     idx = index_path(root)
     if idx.exists() and idx.read_text(encoding="utf-8") == text:

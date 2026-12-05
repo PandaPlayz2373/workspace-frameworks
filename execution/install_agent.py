@@ -5,6 +5,10 @@
 # ///
 """Install the webhook receiver as a launchd **LaunchAgent**.
 
+Use when: installing or restarting the webhook receiver.
+Run: python3 execution/install_agent.py [--status|--uninstall]
+Takes: ~15 s (runs preflight --probe first)
+
 A LaunchAgent runs in the logged-in (Aqua) session, which is the only way the
 run keeps Keychain access and therefore the claude.ai subscription. A system
 LaunchDaemon runs outside that session, cannot unlock the login keychain, and

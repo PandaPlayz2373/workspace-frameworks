@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Stop hook: after a long task with no recipe, have the chat offer to save one.
+
+Source of truth: hooks/recipe-offer.py in the framework registry; installed to
+/Users/tfs/shared/ and registered under hooks.Stop by setup/install-mac.sh.
+
+It asks for an offer, never for the files: directives are not created without
+asking. The chat replies with one Crucible card (Save recipe / Skip) and only
+writes the script or directive if the user picks Save.
+
+Fires only when all of these hold, so it stays quiet everywhere else:
+- the chat runs in a DOE 2 workspace (execution/index.py exists),
+- it runs under Crucible (a `crucible` ancestor process) — never the headless
+  `claude -p` runs a bot or a schedule makes, where nobody could click a card,
+- this turn made at least MIN_CALLS tool calls,
+- no recipe was used (no Skill call, no directive read) and none was saved
+  (no write into execution/ or directives/), and no offer was made already,
+- stop_hook_active is false (Claude Code sets it on the turn this hook caused).
+
+Fail-open: anything unexpected prints nothing and exits 0.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+MIN_CALLS = 6
+TAIL_BYTES = 4_000_000
+
+
+def under_crucible() -> bool:
+    pid = os.getppid()
+    for _ in range(8):
+        try:
+            out = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)],
+                                 capture_output=True, text=True, timeout=2).stdout.strip()
+        except Exception:
+            return False
+        if not out:
+            return False
+        ppid, _, command = out.partition(" ")
+        if "/.crucible/bin/crucible" in command or "/Crucible.app/" in command:
+            return True
+        try:
+            pid = int(ppid)
+        except ValueError:
+            return False
+        if pid <= 1:
+            return False
+    return False
+
+
+def turn_events(transcript: Path) -> list[dict]:
+    """Assistant/user events since the last prompt a person typed."""
+    size = transcript.stat().st_size
+    with transcript.open("rb") as fh:
+        if size > TAIL_BYTES:
+            fh.seek(size - TAIL_BYTES)
+            fh.readline()
+        lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    events = []
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") in ("user", "assistant") and isinstance(ev.get("message"), dict):
+            events.append(ev)
+    start = 0
+    for i, ev in enumerate(events):
+        if ev["type"] != "user" or ev.get("isMeta"):
+            continue
+        content = ev["message"].get("content")
+        if isinstance(content, str) or (isinstance(content, list) and content and not any(
+                isinstance(b, dict) and b.get("type") == "tool_result" for b in content)):
+            start = i
+    return events[start:]
+
+
+def assess(events: list[dict]) -> dict:
+    calls, used, saved, offered = 0, False, False, False
+    for ev in events:
+        if ev["type"] != "assistant":
+            continue
+        for b in ev["message"].get("content") or []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "text" and re.search(r"Save recipe", b.get("text", "")):
+                offered = True
+            if b.get("type") != "tool_use":
+                continue
+            calls += 1
+            name, inp = b.get("name", ""), b.get("input") or {}
+            target = str(inp.get("file_path") or inp.get("command") or "")
+            if name == "Skill" or re.search(r"directives/[\w-]+\.md", target) and name in ("Read", "Bash"):
+                if name == "Skill" or "README" not in target:
+                    used = True
+            if name in ("Write", "Edit") and re.search(r"/(execution|directives)/", target):
+                saved = True
+    return {"calls": calls, "used_recipe": used, "saved": saved, "offered": offered}
+
+
+def should_offer(payload: dict, crucible: bool | None = None) -> tuple[bool, dict]:
+    if payload.get("stop_hook_active"):
+        return False, {}
+    cwd = Path(payload.get("cwd") or os.getcwd())
+    if not ((cwd / "execution" / "index.py").exists() and (cwd / "directives").is_dir()):
+        return False, {}
+    if not (under_crucible() if crucible is None else crucible):
+        return False, {}
+    transcript = Path(payload.get("transcript_path") or "")
+    if not transcript.is_file():
+        return False, {}
+    info = assess(turn_events(transcript))
+    ok = info["calls"] >= MIN_CALLS and not (info["used_recipe"] or info["saved"] or info["offered"])
+    return ok, info
+
+
+REASON = (
+    "This task took {calls} tool calls and no recipe covered it. Before you finish, offer to save what "
+    "worked so the next time takes 1-3 calls: reply with ONE ```answer card titled \"Save this as a "
+    "recipe?\", a one-line lead naming what you would save (an execution/ script with its Use when / Run / "
+    "Takes header, or a directive, plus its INDEX line), and choices "
+    "[{{\"id\":\"save\",\"label\":\"Save recipe\"}},{{\"id\":\"skip\",\"label\":\"Skip\"}}]. "
+    "Do not create any file now; only if the user picks Save recipe. Keep the rest of your reply as it was."
+)
+
+
+def main() -> None:
+    payload = json.loads(sys.stdin.read() or "{}")
+    ok, info = should_offer(payload)
+    if ok:
+        print(json.dumps({"decision": "block", "reason": REASON.format(**info)}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass

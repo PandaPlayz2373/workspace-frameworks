@@ -10,6 +10,10 @@
 # ///
 """One-time Google OAuth consent for the Python tools.
 
+Use when: a Google script says the token is missing or lacks a scope.
+Run: uv run execution/setup_google_auth.py --check
+Takes: seconds; consent flow ~2 min
+
 Mints `token.json`, which unlocks read_sheet, update_sheet and send_email. A
 webhook run cannot do this for you: the consent screen needs a human. That is
 exactly why the connector-backed tools (drive_search, drive_read, gmail_draft)

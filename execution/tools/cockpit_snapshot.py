@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Collect one JSON snapshot of the TFS business state for the cockpit webview.
 
+Use when: the TFS cockpit webview needs fresh data.
+Run: python3 execution/tools/cockpit_snapshot.py
+Takes: ~5 s
+
 Layer 3: deterministic, no LLM, no writes. Emits a single JSON object on stdout so a webview (or
 anything else) can render it without knowing how any of the data was obtained.
 

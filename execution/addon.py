@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Add or remove a DOE add-on in a workspace (schedule, webhooks, google, meta, ingest).
 
+Use when: a workspace needs schedule, webhooks, google, meta or ingest.
+Run: python3 /Users/tfs/directive-runner/execution/addon.py add <name>
+Takes: ~1 s
+
     python3 /Users/tfs/directive-runner/execution/addon.py list
     python3 /Users/tfs/directive-runner/execution/addon.py add schedule
     python3 /Users/tfs/directive-runner/execution/addon.py remove webhooks

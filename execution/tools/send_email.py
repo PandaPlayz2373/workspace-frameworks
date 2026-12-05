@@ -10,6 +10,10 @@
 # ///
 """Send email through the Gmail API. Prints JSON on stdout.
 
+Use when: an email must really be sent now (prefer a Gmail draft when unattended).
+Run: uv run execution/tools/send_email.py --to <a> --subject <s> --body <b> --dry-run
+Takes: ~1 s
+
     python execution/tools/send_email.py --to a@example.com --subject 'Hi' --body 'text'
     python execution/tools/send_email.py --to a@example.com --subject 'Hi' --body-file out.html --html
     python execution/tools/send_email.py ... --dry-run   # render, send nothing

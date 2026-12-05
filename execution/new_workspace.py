@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Create a new DOE workspace from this template.
 
+Use when: starting a new project folder.
+Run: python3 /Users/tfs/directive-runner/execution/new_workspace.py "<Name>"
+Takes: ~1 s
+
     python3 execution/new_workspace.py acme-onboarding
     python3 execution/new_workspace.py "Acme Onboarding" --open
     python3 execution/new_workspace.py client-x --dest ~/somewhere --addon schedule --addon google

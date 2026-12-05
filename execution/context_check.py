@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Keep CONTEXT.md under 4 KB by moving its oldest items to CONTEXT-history.md.
 
+Use when: CONTEXT.md is over 4 KB (the session-start hook also does this).
+Run: python3 execution/context_check.py --fix
+Takes: under a second
+
     python3 execution/context_check.py           # report size, exit 1 if over the cap
     python3 execution/context_check.py --fix     # move old items until it fits
 

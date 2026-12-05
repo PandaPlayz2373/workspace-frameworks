@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Decide whether a topic folder is safe to convert. Default answer: no.
 
+Use when: deciding whether an old folder is safe to convert.
+Run: python3 execution/tools/preflight_topic.py --path <dir>
+Takes: ~30 s
+
 This is the safety gate for the ingest path. It answers one question — *can this
 folder be converted without breaking something that depends on it* — and it is
 built to refuse. A folder at ``/Users/tfs`` is not an archive; it is usually a

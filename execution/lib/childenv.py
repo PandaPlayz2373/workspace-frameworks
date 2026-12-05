@@ -1,5 +1,7 @@
 """Build a child environment that cannot bill the paid Anthropic API.
 
+Use when: spawning any child process (strips ANTHROPIC_API_KEY).
+
 The Claude CLI picks its auth mode from the environment and there is no flag
 for it:
 

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Apply a framework to the folder you are already in, additively.
 
+Use when: the folder you are in should become a DOE (or IAE/BPO) workspace.
+Run: python3 /Users/tfs/directive-runner/execution/init_here.py
+Takes: ~1 s
+
     python3 execution/init_here.py                      # DOE (the default)
     python3 execution/init_here.py --framework iae      # research framework
     python3 execution/init_here.py --list               # what is available

@@ -1,5 +1,7 @@
 """Thin Instagram Graph API client.
 
+Use when: imported by the Instagram scripts.
+
 Standard library only — one more pip dependency for four GET requests is not
 worth it, and `requirements.txt` deliberately stays small.
 

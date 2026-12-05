@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Upgrade existing DOE workspaces to the current template (dry run unless --apply).
 
+Use when: bringing an existing DOE workspace up to the current template.
+Run: python3 /Users/tfs/directive-runner/execution/upgrade.py --path <ws>
+Takes: ~3 s dry run per workspace
+
     python3 execution/upgrade.py                       # dry run: every workspace on this Mac
     python3 execution/upgrade.py --path <ws>           # dry run: one workspace, with file detail
     python3 execution/upgrade.py --path <ws> --apply   # snapshot + verify, then upgrade it

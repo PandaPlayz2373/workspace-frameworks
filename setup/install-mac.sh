@@ -35,3 +35,26 @@ if [ -d /Users/tfs/shared ]; then
   cp "$HERE/hooks/framework-guard.py" /Users/tfs/shared/framework-guard.py
   echo "hook: installed /Users/tfs/shared/framework-guard.py"
 fi
+
+# 4. The recipe-offer Stop hook (hooks/recipe-offer.py). Registered once in
+#    this account's settings.json; a backup is written before any change.
+if [ -d /Users/tfs/shared ]; then
+  cp "$HERE/hooks/recipe-offer.py" /Users/tfs/shared/recipe-offer.py
+  python3 - "$HOME/.claude/settings.json" <<'PY'
+import json, shutil, sys, time
+path = sys.argv[1]
+data = json.load(open(path))
+stop = data.setdefault("hooks", {}).setdefault("Stop", [])
+cmd = "python3 /Users/tfs/shared/recipe-offer.py"
+if any(h.get("command") == cmd for g in stop for h in g.get("hooks", [])):
+    print("hook: recipe-offer already registered")
+else:
+    shutil.copy2(path, f"{path}.bak-doe2-{time.strftime('%Y%m%d-%H%M%S')}")
+    stop.append({"hooks": [{"type": "command", "command": cmd, "timeout": 10}]})
+    tmp = path + ".tmp"
+    json.dump(data, open(tmp, "w"), indent=2)
+    open(tmp, "a").write("\n")
+    import os; os.replace(tmp, path)
+    print("hook: registered recipe-offer under hooks.Stop")
+PY
+fi

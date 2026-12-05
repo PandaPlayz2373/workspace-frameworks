@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Fetch recent Instagram posts with their insights. Prints JSON on stdout.
 
+Use when: Instagram post stats are needed.
+Run: python3 execution/tools/ig_posts.py --since <ISO> --limit 20
+Takes: ~3 s
+
     python execution/tools/ig_posts.py --since 2026-08-11 --until 2026-08-17
     python execution/tools/ig_posts.py --limit 25 --no-insights
 

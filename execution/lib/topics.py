@@ -1,4 +1,6 @@
 """Shared analysis for topic folders — the sprawling per-job directories at
+
+Use when: imported by the snapshot/ingest tools.
 ``/Users/tfs/`` that predate this template.
 
 Everything here is **read-only against the source**. No function in this module

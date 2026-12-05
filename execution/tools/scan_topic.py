@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Read-only inventory of a topic folder, scrubbed of credentials.
 
+Use when: inventorying an old folder before a conversion proposal.
+Run: python3 execution/tools/scan_topic.py --path <dir>
+Takes: ~10 s
+
 Layer 3 for the ingest path: it turns a sprawling folder into a structured,
 capped, secret-free JSON summary that the orchestration layer can reason about
 without ever seeing a live key.

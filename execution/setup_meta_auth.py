@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """One-time Instagram Graph API setup, and the token check you rerun later.
 
+Use when: Instagram tools fail or the token is near expiry.
+Run: python3 execution/setup_meta_auth.py --check
+Takes: seconds
+
     python execution/setup_meta_auth.py --check                 # what's missing
     python execution/setup_meta_auth.py --exchange <short-token> # make it long-lived
     python execution/setup_meta_auth.py --discover               # find the IG account id

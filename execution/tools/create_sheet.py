@@ -10,6 +10,10 @@
 # ///
 """Create a Google Sheet and print its id and URL as JSON.
 
+Use when: a new Google Sheet is needed.
+Run: uv run execution/tools/create_sheet.py --title <t> [--headers-json '[...]']
+Takes: ~2 s
+
 Exists because a weekly deliverable should not need a human to pre-create the
 file. `update_sheet.py` can only write into a spreadsheet that already exists.
 

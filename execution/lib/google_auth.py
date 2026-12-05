@@ -1,5 +1,7 @@
 """Google OAuth for the Sheets and Gmail tools.
 
+Use when: imported by the Google scripts.
+
 Uses the installed-app flow. ``credentials.json`` is the client secret you
 download from Google Cloud; ``token.json`` is the cached user token this module
 writes after the first consent. Both are gitignored.

@@ -5,6 +5,10 @@
 # ///
 """Webhook receiver — the only receiver.
 
+Use when: debugging the receiver in the foreground; launchd runs it otherwise.
+Run: python3 execution/local_webhook.py --port 8787
+Takes: runs until stopped
+
 Runs on this Mac as the logged-in user, so ``claude -p`` can reach the Keychain
 and runs bill the claude.ai subscription. Standard library only: no web
 framework, and deliberately nothing that would tempt a move to a Linux host,

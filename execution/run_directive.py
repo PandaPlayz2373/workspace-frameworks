@@ -5,6 +5,10 @@
 # ///
 """Run a directive by shelling out to the Claude CLI.
 
+Use when: running a directive headless, by hand or from schedule/webhooks.
+Run: python3 execution/run_directive.py <slug> --dry-run
+Takes: seconds to minutes (RUN_TIMEOUT 900 s)
+
 This is the only sanctioned way to invoke a model in this repo. It never
 imports the Anthropic SDK — doing so would bill the paid API (CLAUDE.md rule 1).
 

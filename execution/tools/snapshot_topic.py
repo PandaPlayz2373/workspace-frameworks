@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Take a verifiable, near-free backup of a topic folder before touching it.
 
+Use when: before changing a folder you cannot easily restore.
+Run: python3 execution/tools/snapshot_topic.py --path <dir>  then  --verify <snapshot>
+Takes: ~1 s per 150 MB (APFS clone)
+
 This Mac has no Time Machine and no APFS snapshots; the only existing backup is
 ``fleet-backup.sh``, which covers seven repos. So anything that is about to
 restructure a folder takes its own copy first.

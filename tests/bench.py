@@ -117,7 +117,11 @@ def main() -> int:
         if bare.exists():
             shutil.rmtree(bare)
         shutil.copytree(dest, bare, symlinks=True, ignore=shutil.ignore_patterns(".venv"))
-        (bare / "CLAUDE.md").unlink()
+        # All three: with CLAUDE.md gone, Claude Code falls back to AGENTS.md,
+        # which in DOE 2 is a real copy (in DOE 1 it was a symlink that dangles).
+        for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md"):
+            if (bare / name).exists() or (bare / name).is_symlink():
+                (bare / name).unlink()
         full = run_claude(dest)
         without = run_claude(bare)
         res["context_after_first_tool"] = full["after_first_tool"]

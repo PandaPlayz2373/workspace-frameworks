@@ -1,51 +1,64 @@
-# Directives
+# Directives and recipes
 
-Layer 1 of the architecture: SOPs in Markdown. One file per job, named for its
-slug (`daily_digest.md` → slug `daily_digest`).
+A directive is an SOP in Markdown, one file per job: `directives/<slug>.md`. Together with the
+scripts in `execution/`, directives are the workspace's **recipes**: the second time a job comes up,
+the chat finds the recipe and acts in one to three calls instead of rediscovering everything.
 
-Directives are the instruction set, not scratch paper. Improve them over time;
-don't overwrite or discard them. Ask before creating or replacing one unless
-you were explicitly told to.
+Ask before creating or replacing a directive. Improve existing ones as you learn.
 
-## Shape
+## Directive shape
 
 ```markdown
-# Directive: <slug>
-
-One line on what this accomplishes.
+---
+name: daily-report
+description: Write the daily briefing from the reply log and targets. Use when asked for the daily report or how yesterday went.
+run: python3 execution/tools/daily_report.py --day yesterday
+takes: ~1 min
+---
+# Directive: daily_report
 
 ## Goal
-What "done" looks like, in outcomes, not steps.
+What "done" looks like, in outcomes.
 
 ## Inputs
-What arrives in the payload, and what to do when a field is missing.
+What it needs, and where those live (paths, accounts by name).
 
 ## Steps
-Numbered. Name the exact script to call, with its flags.
+Numbered. Exact commands. Mark which steps can run at the same time.
 
 ## Output
-The deliverable. Cloud-hosted (Sheet, Doc, email) — not a local file.
+The deliverable: a Sheet, Doc, post, public URL, never a local file.
 
 ## Edge cases
-Rate limits, empty inputs, partial failures, retries, timing.
+Limits, timings, traps learned the hard way.
 ```
 
-## Writing rules
+The frontmatter makes the directive a recipe:
+- `name` (lowercase, hyphens) + `description` (what it does, then "Use when ...") register it as a
+  project skill, `.claude/skills/<name>/SKILL.md`, which Claude loads on its own when a request
+  matches (measured: ~47 tokens each in the skill list, the body only when used).
+  `python3 execution/index.py` creates and removes these links; never edit them by hand.
+- `run`: the one command that does the job, when there is one.
+- `takes`: how long it usually runs. Over a minute means it runs in the background.
 
-- Address a mid-level employee: clear intent, no Python.
-- Name scripts explicitly — `python execution/tools/read_sheet.py --sheet-id ...`.
-  Checking `execution/` for an existing tool comes before writing a new one.
-- Put every constraint you learn the hard way into **Edge cases**. That section
-  is where the system anneals: an API limit discovered at 2am belongs here, not
-  in someone's memory.
-- Deliverables live in cloud services the user can open. `.tmp/` is for
-  intermediates and is disposable.
-- If a link ends up in front of a person, it must be publicly reachable — no
-  `localhost`, LAN IPs, Tailscale IPs, or mini file paths.
+## Script header shape
 
-## Running one
+Every script in `execution/` starts with the same four facts, which `execution/INDEX.md` is built from:
+
+```python
+"""Render one finished reel from an approved spec.
+
+Use when: a spec in specs/ is approved and needs the final mp4.
+Run: python3 execution/tools/render_reel.py --spec specs/<name>.json
+Takes: ~2 min per reel
+"""
+```
+
+Shell, Node and PowerShell scripts use comment lines with the same `Use when:` / `Run:` / `Takes:` labels.
+
+## Running a directive headless (runner add-on)
 
 ```bash
-python execution/run_directive.py <slug> --dry-run
-python execution/run_directive.py <slug> --payload '{"k":"v"}' --tools read_sheet,send_email
+python3 execution/run_directive.py <slug> --dry-run
+python3 execution/run_directive.py <slug> --payload '{"k":"v"}' --tools drive_search,gmail_draft
 ```

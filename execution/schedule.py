@@ -5,6 +5,10 @@
 # ///
 """Run a directive on a timer through launchd (schedule add-on).
 
+Use when: a directive should run on a timer (daily report, weekly review).
+Run: python3 execution/schedule.py add <slug> --at 09:00 --notify
+Takes: seconds to install; a run takes as long as its directive
+
     python3 execution/schedule.py add daily_briefing --at 09:00 [--at 17:00] [--days mon-fri]
                                   [--tools drive_search,gmail_draft] [--notify]
     python3 execution/schedule.py list

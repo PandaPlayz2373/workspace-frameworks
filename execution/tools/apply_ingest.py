@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Promote a staged ingest proposal into a real directive and webhook entry.
 
+Use when: a human approved an ingest proposal.
+Run: python3 execution/tools/apply_ingest.py --topic <name>
+Takes: instant
+
 The deliberate second step. ``scan_topic.py`` and the ``ingest_topic`` directive
 only ever write into ``.tmp/ingest/<topic>/``; nothing reaches ``directives/`` or
 ``webhooks.json`` until a human has read the proposal and run this.

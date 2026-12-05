@@ -5,6 +5,10 @@
 # ///
 """Audit the auth setup and prove a keyless spawn works.
 
+Use when: before trusting headless runs on a machine, or after shell config changes.
+Run: python3 execution/preflight.py --probe
+Takes: ~10 s with --probe
+
     python execution/preflight.py            # static checks only
     python execution/preflight.py --probe    # also spawn a real keyless run
 

@@ -59,6 +59,7 @@ class TestNewWorkspace(Base):
         self.assertLess(elapsed, 5, "creation should take seconds, not a pip install")
         self.assertFalse((ws / ".venv").exists())
         self.assertLess(len((ws / "CLAUDE.md").read_text()), 5000)
+        self.assertEqual((ws / "CLAUDE.md").read_text(), (TEMPLATE / "CLAUDE.md").read_text())
         for twin in ("AGENTS.md", "GEMINI.md"):
             self.assertFalse((ws / twin).is_symlink())
             self.assertEqual((ws / twin).read_text(), (ws / "CLAUDE.md").read_text())
@@ -93,6 +94,74 @@ class TestIndex(Base):
         self.assertIn("`execution/nodoc.sh` — echo hi", text.replace("(no docstring — add one)", "echo hi"))
         self.assertEqual(run("python3", ws / "execution" / "index.py", "--check").returncode, 0)
         self.assertFalse(index.is_stale(ws))
+
+
+class TestRecipes(Base):
+    def test_headers_build_index_and_skills(self):
+        ws = new_ws(self.tmp)
+        (ws / "execution" / "tools").mkdir(exist_ok=True)
+        (ws / "execution" / "tools" / "render_reel.py").write_text(
+            '"""Render one reel.\n\nUse when: a spec is approved.\nRun: python3 execution/tools/render_reel.py --spec x\nTakes: ~2 min\n"""\n')
+        (ws / "execution" / "deploy.sh").write_text(
+            "#!/bin/sh\n# Deploy the site.\n# Use when: shipping to prod.\n# Run: sh execution/deploy.sh\n# Takes: ~3 min\n")
+        (ws / "directives" / "daily_report.md").write_text(
+            "---\nname: daily-report\ndescription: Write the daily report. Use when asked how yesterday went.\n"
+            "run: python3 execution/tools/daily.py\ntakes: ~1 min\n---\n# Directive: daily_report\n")
+        self.assertEqual(run("python3", ws / "execution" / "index.py").returncode, 0)
+        idx = (ws / "execution" / "INDEX.md").read_text()
+        self.assertIn("Render one reel · use when a spec is approved · run `python3 execution/tools/render_reel.py --spec x` · ~2 min", idx)
+        self.assertIn("Deploy the site · use when shipping to prod · run `sh execution/deploy.sh` · ~3 min", idx)
+        self.assertIn("skill /daily-report", idx)
+        link = ws / ".claude" / "skills" / "daily-report" / "SKILL.md"
+        self.assertTrue(link.is_symlink())
+        self.assertIn("name: daily-report", link.read_text())
+        # Skill-backed directives are not repeated in the briefing.
+        out, _ = hook(ws)
+        self.assertNotIn("daily_report.md", out)
+        self.assertIn("render_reel.py", out)
+        # A hand-made skill is never touched; a removed directive's link goes.
+        (ws / ".claude" / "skills" / "mine").mkdir()
+        (ws / ".claude" / "skills" / "mine" / "SKILL.md").write_text("---\nname: mine\ndescription: x\n---\n")
+        (ws / "directives" / "daily_report.md").unlink()
+        run("python3", ws / "execution" / "index.py")
+        self.assertFalse((ws / ".claude" / "skills" / "daily-report").exists())
+        self.assertTrue((ws / ".claude" / "skills" / "mine" / "SKILL.md").exists())
+
+
+class TestRecipeOffer(Base):
+    def _transcript(self, calls, extra=None):
+        lines = [{"type": "user", "message": {"role": "user", "content": "do the thing"}}]
+        for i in range(calls):
+            lines.append({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "input": {"command": f"ls {i}"}}]}})
+            lines.append({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}})
+        for e in extra or []:
+            lines.append({"type": "assistant", "message": {"content": [e]}})
+        t = self.tmp / "t.jsonl"
+        t.write_text("\n".join(json.dumps(l) for l in lines))
+        return t
+
+    def test_gates(self):
+        sys.path.insert(0, str(TEMPLATE / "hooks"))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ro", TEMPLATE / "hooks" / "recipe-offer.py")
+        ro = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ro)
+        ws = new_ws(self.tmp)
+        pay = lambda t, **k: {"cwd": str(ws), "transcript_path": str(t), **k}
+        self.assertTrue(ro.should_offer(pay(self._transcript(7)), crucible=True)[0])
+        self.assertFalse(ro.should_offer(pay(self._transcript(3)), crucible=True)[0], "short task")
+        self.assertFalse(ro.should_offer(pay(self._transcript(7)), crucible=False)[0], "headless run")
+        self.assertFalse(ro.should_offer(pay(self._transcript(7), stop_hook_active=True), crucible=True)[0])
+        used = self._transcript(7, [{"type": "tool_use", "name": "Skill", "input": {"skill": "daily-report"}}])
+        self.assertFalse(ro.should_offer(pay(used), crucible=True)[0], "a recipe was used")
+        saved = self._transcript(7, [{"type": "tool_use", "name": "Write",
+                                      "input": {"file_path": str(ws / "execution" / "x.py")}}])
+        self.assertFalse(ro.should_offer(pay(saved), crucible=True)[0], "a recipe was saved")
+        plain = self.tmp / "not-doe"
+        plain.mkdir()
+        self.assertFalse(ro.should_offer({"cwd": str(plain), "transcript_path": str(self._transcript(9))},
+                                         crucible=True)[0])
 
 
 class TestContextTrim(Base):

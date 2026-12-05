@@ -10,6 +10,10 @@
 # ///
 """Read a range from a Google Sheet. Prints JSON on stdout.
 
+Use when: reading cells from a Google Sheet.
+Run: uv run execution/tools/read_sheet.py --sheet-id <id> --range A1:Z --header
+Takes: ~1 s
+
     python execution/tools/read_sheet.py --sheet-id <id> --range 'Sheet1!A1:D50'
     python execution/tools/read_sheet.py --sheet-id <id> --range 'A1:D50' --header
 """

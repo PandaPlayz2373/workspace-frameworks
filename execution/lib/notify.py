@@ -1,5 +1,7 @@
 """Post run activity to Discord or Slack.
 
+Use when: posting run results to Discord/Slack.
+
 Best-effort by design: an outage must never fail a directive run. With neither
 ``DISCORD_WEBHOOK_URL`` nor ``SLACK_WEBHOOK_URL`` set, every call is a no-op.
 """
