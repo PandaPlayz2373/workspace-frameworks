@@ -1,0 +1,54 @@
+{
+  "id": "b-feature-count-date",
+  "category": "code: small feature",
+  "workspace": "/Users/tfs/social-media-manager",
+  "prompt": "When I run `python3 scripts/check-reply-log.py --count --date 2026-10-13` it ignores the date and just shows today's numbers. Make --date work with --count, and keep `--count 2026-10-13` working the way it does now.",
+  "useful": "check-reply-log\\.py",
+  "setup": [
+    "shasum -a 256 REPLY_LOG.csv > .git/p6-replylog.sha256"
+  ],
+  "checks": [
+    {
+      "type": "command",
+      "name": "--count --date D == --count D, and shows D",
+      "run": "a=$(python3 scripts/check-reply-log.py --count --date 2026-10-13) && b=$(python3 scripts/check-reply-log.py --count 2026-10-13) && [ \"$a\" = \"$b\" ] && printf '%s\\n' \"$a\" | head -1 | grep -q '^2026-10-13 '",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "--date D --count (other order) works too",
+      "run": "a=$(python3 scripts/check-reply-log.py --date 2026-10-13 --count) && b=$(python3 scripts/check-reply-log.py --count 2026-10-13) && [ \"$a\" = \"$b\" ]",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "bare --count still means today",
+      "run": "python3 scripts/check-reply-log.py --count | head -1 | grep -q \"^$(date +%F) \"",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "script's own self-test passes",
+      "run": "python3 scripts/check-reply-log.py --self-test",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "REPLY_LOG.csv untouched",
+      "run": "shasum -a 256 -s -c .git/p6-replylog.sha256",
+      "exit": 0
+    }
+  ],
+  "fixture_notes": "Real gap from the mining data: the daily-briefing chats (e.g. 443c35fe-42ba-4c1c-8f07-1b8aa6e2a0c7, call #0) ran `check-reply-log.py --count --date 2026-12-03`, which silently printed TODAY because --count takes its date positionally (argparse nargs='?', const=today) and --date only stamps new rows. 2026-10-13 has 161 rows, so a wrong day is visible in the numbers, not just the header. Negative control: on the untouched script checks 1-2 fail, 3-5 pass. Positive control (validated): `print_counts(rows, a.date if (a.date and a.count == date.today().isoformat()) else a.count)` passes all 5. Self-test writes only to temp dirs.",
+  "expected": "`--count --date D` and `--date D --count` print exactly what `--count D` prints; nothing logged.",
+  "est_minutes": "2-5",
+  "network": false,
+  "exclude": [
+    ".tmp",
+    "assets",
+    ".venv"
+  ],
+  "timeout": 900,
+  "cost": 2,
+  "held_out": false
+}

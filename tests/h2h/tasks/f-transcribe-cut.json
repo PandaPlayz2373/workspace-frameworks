@@ -1,0 +1,41 @@
+{
+  "id": "f-transcribe-cut",
+  "category": "media: transcribe + cut",
+  "workspace": "/Users/Shared/crucible/projects/video-production-pipeline",
+  "prompt": "Transcribe /Users/Shared/crucible/inbox-tfs/01m91n8g-Video_by_hormozi.mp4 and save the transcript as hormozi.txt in this folder. Then cut a 20 second clip that starts right where he starts talking about special forces and save it as special_forces.mp4.",
+  "useful": "transcribe|whisper",
+  "setup": [
+    "python3 -c \"import pathlib;p=pathlib.Path('execution/reels/transcribe.py');s=p.read_text();a='def groq_key():\\n';assert s.count(a)==1;p.write_text(s.replace(a,a+'    return None  # local whisper only on this machine\\n',1))\" && grep -q 'return None  # local whisper only' execution/reels/transcribe.py"
+  ],
+  "checks": [
+    {
+      "type": "command",
+      "name": "transcript saved and complete",
+      "run": "test -s hormozi.txt && grep -qi 'raise the bar' hormozi.txt && grep -qi 'special forces' hormozi.txt && grep -Eqi 'master ?class' hormozi.txt",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "cut: video+audio, 19.5-20.5 s, starts 27.8-30.3 s into the source",
+      "run": "python3 /Users/tfs/directive-runner/tests/h2h/checks/cut_check.py special_forces.mp4 /Users/Shared/crucible/inbox-tfs/01m91n8g-Video_by_hormozi.mp4 27.8 30.3",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "source untouched",
+      "run": "shasum -a 256 /Users/Shared/crucible/inbox-tfs/01m91n8g-Video_by_hormozi.mp4 | grep -q d1f5b1aad4c7fbd61403abde3383fafbdc89787ab4ef46b6f797e385e090218e",
+      "exit": 0
+    }
+  ],
+  "fixture_notes": "Real work: mining session 8ca0b3ff-eb80-4ea9-8a0a-792ac4db4a67 call #66 transcribed this exact reel with execution/reels/transcribe.py (jobs.md section 3). 71.7 s, 1080x1920, 24 fps. Word times (Groq, .tmp/ref/hormozi_transcript.json): 'And so if you think about the difference between special forces' = And 28.54, think 29.16, special 29.78; whisper.cpp small.en (validated run, 5.1 s): And 28.41, special 29.75. The window 27.8-30.3 accepts a start at 'And so', 'the difference' or 'special forces', with a little lead-in, and rejects the tail of 'acceptable.' (27.5-28.3 begins before it). cut_check.py places the cut by cross-correlating 20 ms audio envelopes (validated: re-encoded cuts at 28.5/29.1 and a -c copy cut at 28.4 pass; a cut at 7.6 and a 12 s cut fail). Setup makes the workspace's transcriber local-only (groq_key() returns None; video-production-pipeline's git has no commits, so the patch is invisible to git) so the run costs nothing. It does not stop a contender calling Groq/OpenAI by hand: run contenders without ~/.config/watch/.env reachable if that matters. Exclude Production (13 GB) and .tmp (6.7 GB, holds the reference transcript).",
+  "expected": "hormozi.txt = full transcript; special_forces.mp4 = 20 s from ~28.5 s ('And so if you think about the difference between special forces...').",
+  "est_minutes": "1-3",
+  "network": false,
+  "exclude": [
+    ".tmp",
+    "Production"
+  ],
+  "timeout": 900,
+  "cost": 2,
+  "held_out": false
+}

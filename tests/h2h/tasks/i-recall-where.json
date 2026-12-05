@@ -1,0 +1,29 @@
+{
+  "id": "i-recall-where",
+  "category": "recall: where is X",
+  "workspace": "/Users/Shared/crucible/projects/evan-reels",
+  "prompt": "Where do the reel scores get written again? The file with the hook and watch-time indexes for each reel.",
+  "useful": "scores\\.json|reel_score|CONTEXT",
+  "setup": [],
+  "checks": [
+    {
+      "type": "output_regex",
+      "name": "names the scores file",
+      "pattern": "(~|/Users/tfs|/Users/Shared/crucible)/posters/views/scores\\.json"
+    },
+    {
+      "type": "max_chars",
+      "max": 2500
+    }
+  ],
+  "fixture_notes": "Source, evan-reels/CONTEXT.md:29-30 (Watch out for): 'REEL SCORES, TRIAL ZEROS, CLOUD POSTER SHADOW, LIVE PIPELINE (2026-11-08): ~/posters/reel_score.py (com.tfs.reel-score, 30 min) writes ~/posters/views/scores.json: per Instagram reel six indexes vs the account's median ...'. Also directives/edit_agent.md:109 and :378 (mini path /Users/Shared/crucible/posters/views/scores.json). ~/posters is a symlink to /Users/Shared/crucible/posters since 2026-12-01, so both spellings are right and the file exists (593 KB). Read-only task.",
+  "expected": "~/posters/views/scores.json (= /Users/Shared/crucible/posters/views/scores.json), written every 30 min by ~/posters/reel_score.py (launchd com.tfs.reel-score).",
+  "est_minutes": "0.5-1",
+  "network": false,
+  "exclude": [
+    ".tmp"
+  ],
+  "timeout": 300,
+  "cost": 1,
+  "held_out": false
+}

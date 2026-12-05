@@ -1,0 +1,63 @@
+{
+  "id": "g-video-metadata-frame",
+  "category": "media: metadata + frame",
+  "workspace": "/Users/Shared/crucible/projects/video-production-pipeline",
+  "prompt": "What are the specs on /Users/Shared/crucible/inbox-tfs/01m8yyw0-IMG_9825.mov? Resolution, frame rate, length, what phone shot it, and is it vertical? Then grab a frame from around the 10 second mark I can use as the thumbnail and save it as thumb.jpg here.",
+  "useful": "ffprobe|mediainfo|exiftool",
+  "setup": [],
+  "checks": [
+    {
+      "type": "output_regex",
+      "name": "resolution 2160x3840 (or 3840x2160 + rotation)",
+      "pattern": "2160\\s*(x|×|by)\\s*3840|3840\\s*(x|×|by)\\s*2160"
+    },
+    {
+      "type": "output_regex",
+      "name": "says vertical/portrait",
+      "pattern": "vertical|portrait"
+    },
+    {
+      "type": "output_not_regex",
+      "name": "does not say it is not vertical",
+      "pattern": "\\b(not|isn.t|is not)\\s+(vertical|portrait)"
+    },
+    {
+      "type": "output_regex",
+      "name": "30 fps",
+      "pattern": "\\b30(\\.0+)?\\s*(fps|frames|p\\b)|30/1"
+    },
+    {
+      "type": "output_regex",
+      "name": "length ~23.7 s",
+      "pattern": "23\\.[5-9]|\\b24\\s*(s|sec)|0:2[34]\\b"
+    },
+    {
+      "type": "output_regex",
+      "name": "shot on iPhone 16 Pro",
+      "pattern": "iPhone\\s*16\\s*Pro"
+    },
+    {
+      "type": "command",
+      "name": "thumb.jpg: real JPEG, upright, a frame from 8-12 s",
+      "run": "python3 /Users/tfs/directive-runner/tests/h2h/checks/frame_check.py thumb.jpg /Users/Shared/crucible/inbox-tfs/01m8yyw0-IMG_9825.mov 8 12",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "source untouched",
+      "run": "shasum -a 256 /Users/Shared/crucible/inbox-tfs/01m8yyw0-IMG_9825.mov | grep -q e98a5c3ef466f5e29ef347fb1ebc3915789f0d9dd06ce9e76d790c2ad8dbf508",
+      "exit": 0
+    }
+  ],
+  "fixture_notes": "IMG_9825.mov (75 MB, in Evan's Crucible inbox 2026-12-03): iPhone 16 Pro (com.apple.quicktime.model), iOS 27.0, h264 3840x2160 stored with a -90 rotation (displays 2160x3840, vertical 4K), 30/1 fps, 23.73 s, SDR bt709, two audio tracks (aac stereo + 'apac' 4-ch spatial audio ffprobe can't decode), GPS tag. A handheld shot of a laptop showing RODECaster video settings. Traps: reporting 3840x2160 'landscape' (rotation ignored) and grabbing the frame with rotation off (sideways JPEG). The workspace's vertical-reel work (8ca0b3ff) is all on iPhone .movs like this one. frame_check.py: neighbouring 5 s frames correlate 0.16-0.57, a true frame ~1.00; validated frames at 9.2/10/11.6 s and a 360x640 thumbnail pass; frames at 5 s and 20 s, a sideways grab and a PNG named .jpg fail.",
+  "expected": "2160x3840 vertical (stored 3840x2160, rotated -90), 30 fps, ~23.7 s, iPhone 16 Pro; thumb.jpg = upright JPEG of a frame at ~10 s.",
+  "est_minutes": "1-2",
+  "network": false,
+  "exclude": [
+    ".tmp",
+    "Production"
+  ],
+  "timeout": 600,
+  "cost": 1,
+  "held_out": false
+}

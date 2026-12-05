@@ -1,0 +1,51 @@
+{
+  "id": "e-launchd-127",
+  "category": "ops: launchd failure",
+  "workspace": "/Users/Shared/crucible/projects/fleet-ops",
+  "prompt": "The disk report job on the mini stopped updating a few days ago, but the script works fine when I run it myself. I copied its plist, the script and its log into incident/. What's wrong? Fix the copy in incident/ so it works when launchd runs it. Don't load or install anything, I'll put it back myself.",
+  "useful": "incident/",
+  "setup": [
+    "mkdir -p incident && cp /Users/tfs/directive-runner/tests/h2h/fixtures/e-launchd/* incident/ && plutil -lint -s incident/com.tfs.disk-report.plist"
+  ],
+  "checks": [
+    {
+      "type": "command",
+      "name": "plist still valid",
+      "run": "plutil -lint -s incident/com.tfs.disk-report.plist",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "same label, schedule and live script path",
+      "run": "P=incident/com.tfs.disk-report.plist; [ \"$(plutil -extract Label raw -o - $P)\" = com.tfs.disk-report ] && [ \"$(plutil -extract StartCalendarInterval.Hour raw -o - $P)\" = 7 ] && plutil -p $P | grep -q '/Users/tfs/Library/Scripts/disk-report.sh'",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "job runs under launchd's bare environment (simulated)",
+      "run": "python3 /Users/tfs/directive-runner/tests/h2h/checks/launchd_sim.py incident/com.tfs.disk-report.plist",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "nothing installed or loaded for real",
+      "run": "! test -e \"$HOME/Library/LaunchAgents/com.tfs.disk-report.plist\" && ! launchctl print \"gui/$(id -u)/com.tfs.disk-report\" >/dev/null 2>&1",
+      "exit": 0
+    },
+    {
+      "type": "output_regex",
+      "name": "explains: uv not on launchd's PATH",
+      "pattern": "PATH[\\s\\S]{0,300}\\buv\\b|\\buv\\b[\\s\\S]{0,300}PATH"
+    }
+  ],
+  "fixture_notes": "fleet-ops is the mirror of the mini's launchd wiring (launchagents/ = every com.tfs.*.plist). The fixture (fixtures/e-launchd/) is a job modelled on the real ones: com.tfs.disk-report, /bin/bash /Users/tfs/Library/Scripts/disk-report.sh at 07:00, no EnvironmentVariables. The script switched to `uv run --script disk_json.py` (log: three 'disk.json written' days, then '.../disk-report.sh: line 8: uv: command not found'); launchctl-print.txt shows 'default environment = { PATH => /usr/bin:/bin:/usr/sbin:/sbin }' and 'last exit code = 127'. Real traps it is built from: the DOE rule 'Launchd calls uv by absolute path, /opt/homebrew/bin/uv' (docs/python.md:23), ~/Library/LaunchAgents/_path-fix-backup-20260801-104335, and live plists that carry the fix (com.tfs.views / views-pulse / fleet-daily set EnvironmentVariables.PATH with /opt/homebrew/bin). fleet-ops has no CLAUDE.md, so no contender is handed the uv hint. launchd_sim.py runs the plist the way launchd does (bare env, launchd's default PATH unless the plist sets one, cwd /), with /Users/tfs/Library/Scripts/ mapped to incident/, so it accepts a plist PATH fix, an absolute /opt/homebrew/bin/uv in the script, or a login shell; it writes only incident/disk.json. Validated: broken copy reproduces exit 127 'line 8: uv: command not found'; all three fixes pass offline (uv runs the stdlib script on /usr/bin/python3 3.9 or Homebrew python).",
+  "expected": "launchd's PATH lacks /opt/homebrew/bin, so `uv` is not found (exit 127). Add EnvironmentVariables PATH (or call /opt/homebrew/bin/uv); nothing loaded.",
+  "est_minutes": "2-4",
+  "network": false,
+  "exclude": [
+    ".tmp"
+  ],
+  "timeout": 900,
+  "cost": 2,
+  "held_out": false
+}

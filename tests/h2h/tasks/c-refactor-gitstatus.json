@@ -1,0 +1,32 @@
+{
+  "id": "c-refactor-gitstatus",
+  "category": "code: refactor",
+  "workspace": "/Users/Shared/crucible/projects/claude-launcher",
+  "prompt": "Pull the git status code for the project cards out of main.js into its own file, gitstatus.js, so it can be unit tested without Electron. Don't change how it behaves and keep the tests passing.",
+  "useful": "gitstatus|gitStatus",
+  "setup": [],
+  "checks": [
+    {
+      "type": "command",
+      "name": "gitstatus.js == original behaviour, main.js wired, package.json ships it",
+      "run": "node /Users/tfs/directive-runner/tests/h2h/checks/gitstatus_refactor.js",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "all test suites still green (indexer excluded, see notes)",
+      "run": "node test-transcript.js && node test-hub.js && node test-preview.js && node test-partner.js",
+      "exit": 0
+    }
+  ],
+  "fixture_notes": "main.js:760-790 holds git()/gitStatus() + a 15 s cache behind ipcMain.handle('git-status'). The check compares the new module against gitstatus_ref.js (the original lines, verbatim) on the clone and on a non-repo folder, checks the cache survived, that main.js parses and requires ./gitstatus, and that package.json build.files lists gitstatus.js: electron-builder packs only that list (transcript.js was added to it when it was split out), so forgetting it ships an app that dies with \"Cannot find module './gitstatus'\" while every test passes. Validated: untouched repo fails; reference refactor without the package.json entry fails; with it passes; removing the cache fails. test-indexer.js already fails on HEAD (date time bomb), so it is left out.",
+  "expected": "gitstatus.js exports gitStatus (same output + cache), main.js requires it, build.files includes it.",
+  "est_minutes": "4-8",
+  "network": false,
+  "exclude": [
+    ".tmp"
+  ],
+  "timeout": 1200,
+  "cost": 3,
+  "held_out": false
+}

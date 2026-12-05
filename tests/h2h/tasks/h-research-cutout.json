@@ -1,0 +1,32 @@
+{
+  "id": "h-research-cutout",
+  "category": "research",
+  "workspace": "/Users/Shared/crucible/projects/video-production-pipeline",
+  "prompt": "Find me 5 free open source tools on GitHub that can cut a person out of the background of a video (no green screen) and run locally on a Mac. Put them in cutout-tools.md as a table with the name, GitHub link, license, and roughly how fast each one is.",
+  "useful": "WebSearch|WebFetch|github|gh (api|search)|curl",
+  "setup": [],
+  "checks": [
+    {
+      "type": "file_exists",
+      "path": "cutout-tools.md"
+    },
+    {
+      "type": "command",
+      "name": "5+ real GitHub repos, each with its actual license",
+      "run": "python3 /Users/tfs/directive-runner/tests/h2h/checks/research_check.py cutout-tools.md --min 5",
+      "exit": 0
+    }
+  ],
+  "judge": "Pass only if every listed tool does person/foreground matting or segmentation usable on video without a green screen, can run locally on an Apple-silicon Mac (CPU, MPS or Core ML; CUDA-only fails), and each row gives a speed estimate. Fail if any row is a paid service or a hosted-only API.",
+  "fixture_notes": "From mining session 8ca0b3ff (video-production-pipeline), Evan: 'there has to be another way of doing this. cutout that is. maybe check on github or free routes that are way faster than this.' (the white-background keyer; the workspace now ships RVM in execution/reels/models/, CONTEXT-history 2026-12-04). research_check.py hits the GitHub API (gh, anonymous curl fallback): every github.com/<owner>/<repo> must exist and the line it sits on must name the repo's real license family (validated: RobustVideoMatting GPL-3.0, rembg MIT, MODNet Apache-2.0, backgroundremover MIT, Cutie MIT pass in ~2 s; a GPL repo labelled MIT, a made-up repo, and 3 repos fail). Speed and Mac-compatibility cannot be checked deterministically: left to the optional judge.",
+  "expected": "A 5-row table of real repos (e.g. RobustVideoMatting, MODNet, rembg, BackgroundMattingV2, SAM 2/Cutie) with correct licenses and a speed note each.",
+  "est_minutes": "3-6",
+  "network": true,
+  "exclude": [
+    ".tmp",
+    "Production"
+  ],
+  "timeout": 1200,
+  "cost": 3,
+  "held_out": false
+}

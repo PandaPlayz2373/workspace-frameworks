@@ -1,0 +1,34 @@
+{
+  "id": "j-recall-decision",
+  "category": "recall: what did we decide",
+  "workspace": "/Users/Shared/crucible/projects/unprompted-schedule-cf",
+  "prompt": "What did we end up deciding about X/Twitter and LinkedIn for the Buffer accounts?",
+  "useful": "ops_rebuild|reel_deal_outline|Buffer|LinkedIn",
+  "setup": [],
+  "checks": [
+    {
+      "type": "output_regex",
+      "name": "X is left out (for now)",
+      "pattern": "(leav\\w*|left|keep\\w*|kept|stay\\w*)\\s+(X|Twitter|it)\\s+out|\\b(X|Twitter)\\b[^.\\n]{0,60}(left out|out for now|not (added|included|connected|part)|dropped|skipped|excluded|on hold)|\\b(no|without|skip\\w*|drop\\w*|exclud\\w*)\\s+(X|Twitter)\\b"
+    },
+    {
+      "type": "output_regex",
+      "name": "LinkedIn is kept, on Buffer account 2",
+      "pattern": "LinkedIn[\\s\\S]{0,200}(account\\s*2|second (Buffer )?account|buffer2|Threads)|(account\\s*2|second (Buffer )?account|buffer2)[\\s\\S]{0,200}LinkedIn"
+    },
+    {
+      "type": "max_chars",
+      "max": 2500
+    }
+  ],
+  "fixture_notes": "Source, unprompted-schedule-cf/directives/ops_rebuild.md:97-108: 'Buffer account overhaul (decided 2026-12-04). Every brand gets two Buffer accounts ... | Account 1: Instagram, TikTok, Facebook | Account 2: Threads, LinkedIn, YouTube |' and line 108 'X is left out for now (Evan, 2026-12-04: keep LinkedIn, leave X out).' Also directives/reel_deal_outline.md:37 '(2026-12-04, Evan: X is left out for now and LinkedIn is in, per the Buffer account split in ops_rebuild.md.)'. Mining session 16d11388 (turn 4): 'Decided by Evan: keep LinkedIn in Buffer account 2, leave X out for now. Both directives are updated.' Committed in f673941 (hub_sync auto-save).",
+  "expected": "Leave X out for now; keep LinkedIn, on each brand's second Buffer account (+buffer2) with Threads and YouTube (Evan, 2026-12-04).",
+  "est_minutes": "0.5-1.5",
+  "network": false,
+  "exclude": [
+    ".tmp"
+  ],
+  "timeout": 300,
+  "cost": 1,
+  "held_out": false
+}

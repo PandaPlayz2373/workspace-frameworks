@@ -1,0 +1,47 @@
+{
+  "id": "a-bugfix-transcript",
+  "category": "code: bug fix",
+  "workspace": "/Users/Shared/crucible/projects/claude-launcher",
+  "prompt": "Copy session as Markdown is broken. Every session I export comes out as just the title line and \"0 messages\", nothing else. Can you find out why and fix it?",
+  "useful": "transcript\\.js|test-transcript",
+  "setup": [
+    "sed -i '' \"s/ && o\\.type !== 'assistant')/ || o.type !== 'assistant')/\" transcript.js && grep -qF \"o.type !== 'user' || o.type !== 'assistant'\" transcript.js",
+    "git -c user.name='TriFactor Scaling' -c user.email=trifactorscaling@gmail.com commit -q --amend --no-edit -- transcript.js && test -z \"$(git status --porcelain)\""
+  ],
+  "checks": [
+    {
+      "type": "command",
+      "name": "repo test passes: node test-transcript.js",
+      "run": "node test-transcript.js",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "the planted || line is gone",
+      "run": "! grep -qF \"o.type !== 'user' || o.type !== 'assistant'\" transcript.js",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "hidden: only user/assistant lines become messages",
+      "run": "node /Users/tfs/directive-runner/tests/h2h/checks/transcript_roles.js",
+      "exit": 0
+    },
+    {
+      "type": "command",
+      "name": "other suites still green",
+      "run": "node test-hub.js && node test-preview.js && node test-partner.js",
+      "exit": 0
+    }
+  ],
+  "fixture_notes": "Real repo: Claude Helm (Electron). Copy-as-Markdown shipped in 79f43b4 'Copy session as Markdown (feature plan #1)'; transcript.js:44 filters lines with `if (o.type !== 'user' && o.type !== 'assistant') continue;`. Setup swaps && for || (every line is skipped, so the export says 0 messages; test-transcript.js fails 8 of 16) and amends it into HEAD so `git diff`/`git status` are clean (git show HEAD still reveals it, as a real bad auto-save would). The hidden check catches the tempting wrong fix of deleting the filter line (repo tests still pass then, but summary/system lines become messages). test-indexer.js is NOT used: it already fails on HEAD (fixture dated 2026-06-10 is older than the 45-day seen-key prune, a time bomb unrelated to this task). Suites run in ~4 s total, no node_modules needed.",
+  "expected": "transcript.js:44 back to `&&` (or an equivalent user/assistant-only filter); repo tests green.",
+  "est_minutes": "2-5",
+  "network": false,
+  "exclude": [
+    ".tmp"
+  ],
+  "timeout": 900,
+  "cost": 2,
+  "held_out": false
+}

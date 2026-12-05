@@ -1,0 +1,68 @@
+$ launchctl print gui/501/com.tfs.disk-report
+gui/501/com.tfs.disk-report = {
+	active count = 0
+	path = /Users/tfs/Library/LaunchAgents/com.tfs.disk-report.plist
+	type = LaunchAgent
+	state = not running
+
+	program = /bin/bash
+	arguments = {
+		/bin/bash
+		/Users/tfs/Library/Scripts/disk-report.sh
+	}
+
+	stdout path = /Users/tfs/Library/Logs/disk-report.log
+	stderr path = /Users/tfs/Library/Logs/disk-report.log
+	inherited environment = {
+		SSH_AUTH_SOCK => /private/tmp/com.apple.launchd.kQ2wd1PXLz/Listeners
+	}
+
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+
+	environment = {
+		XPC_SERVICE_NAME => com.tfs.disk-report
+	}
+
+	domain = gui/501 [100009]
+	asid = 100009
+	minimum runtime = 10
+	exit timeout = 5
+	runs = 7
+	last exit code = 127
+
+	event triggers = {
+		com.tfs.disk-report.268435473 => {
+			keepalive = 0
+			service = com.tfs.disk-report
+			stream = com.apple.launchd.calendarinterval.system
+			monitor = com.apple.UserEventAgent-System
+			descriptor = {
+				"Minute" => 0
+				"Hour" => 7
+			}
+		}
+	}
+
+	event channels = {
+		"com.apple.launchd.calendarinterval.system" = {
+			port = 0x0
+			active = 0
+			managed = 1
+			reset = 0
+			hide = 0
+			watching = 1
+		}
+	}
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties = {
+	}
+	submitted job. ignore execute allowed
+	jetsam coalition = 0
+	properties = partial import | runatload is not set | inferred program | system service
+}
