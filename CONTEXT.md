@@ -12,16 +12,15 @@
   upgrader, hooks, timeout shim. 15 tests pass (`python3 -m unittest discover -s tests`).
 - Installed on the mini: /Users/tfs/shared/framework-guard.py (DOE briefing), /Users/tfs/shared/recipe-offer.py
   (Stop hook, Crucible-only), /opt/homebrew/bin/timeout (shim). Via `sh setup/install-mac.sh`.
-- Phase 2 job benchmark (5 real jobs, DOE 1 vs DOE 2) running: tests/jobs_bench.py, results in .tmp/bench-jobs/.
+- Phase 2 job benchmark done (n=1): DOE 2 used 24% fewer calls, 22% fewer output tokens; results .tmp/bench-jobs/results.json.
 
 ## In progress
-- Claude (DOE 2 chat): phase 2 wrap-up, then the upgrader dry-run table goes to Evan and we STOP for his OK.
+- STOPPED at phase 3: dry-run table sent to Evan, waiting for his OK before phase 4 (apply).
 
 ## Next steps
-1. Finish the job benchmark, rescore (`--rescore`), push to origin, send Evan the before/after + dry-run tables.
-2. Phase 4 (only after Evan's OK): upgrade.py --apply; 12 blocked workspaces need their file list reviewed;
+1. Phase 4 (only after Evan's OK): upgrade.py --apply; 12 blocked workspaces need their file list reviewed;
    prove social-media-manager's daily briefing with one run after.
-3. Phase 5 (queued): "evals" add-on, BETA, dev workspaces only. Phase 6 (queued): head-to-head suite
+2. Phase 5 (queued): "evals" add-on, BETA, dev workspaces only. Phase 6 (queued): head-to-head suite
    (10 tasks × contenders), scoreboard = TTCR, first-try pass, tokens/solved, calls before useful, parallel, needed-me.
 
 ## Where things live

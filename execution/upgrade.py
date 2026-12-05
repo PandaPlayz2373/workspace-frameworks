@@ -44,7 +44,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib import doe_template as T  # noqa: E402
 
 ROOTS = [Path("/Users/Shared/crucible/projects"), Path.home(), Path.home() / "projects"]
-OUT = T.TEMPLATE / ".tmp" / "upgrade"
+# Tests point this elsewhere so they never overwrite a real dry run.
+OUT = Path(os.environ.get("DOE_UPGRADE_OUT") or T.TEMPLATE / ".tmp" / "upgrade")
 SCAN_SKIP = {".git", "node_modules", ".venv", ".tmp", "__pycache__", "dist", "build", "target",
              ".next", "venv", "env", ".cache", "Library"}
 TEXT_EXT = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".sh", ".md", ".json", ".toml", ".yaml",

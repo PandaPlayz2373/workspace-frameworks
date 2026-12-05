@@ -303,6 +303,15 @@ class TestAddons(Base):
 
 
 class TestUpgrade(Base):
+    def setUp(self):
+        super().setUp()
+        self.out = self.tmp / "upgrade-out"
+        os.environ["DOE_UPGRADE_OUT"] = str(self.out)
+
+    def tearDown(self):
+        os.environ.pop("DOE_UPGRADE_OUT", None)
+        super().tearDown()
+
     def test_upgrade_replaces_only_unedited(self):
         old = self.tmp / "old-ws"
         old.mkdir()
@@ -318,7 +327,7 @@ class TestUpgrade(Base):
                   ("README.md", "execution/tools/mine.py", "directives/my_job.md", "CONTEXT.md", ".env")}
         r = run(PY, EXEC / "upgrade.py", "--path", old)
         self.assertEqual(r.returncode, 0, r.stderr)
-        plan = json.loads((TEMPLATE / ".tmp" / "upgrade" / "plan.json").read_text())[0]
+        plan = json.loads((self.out / "plan.json").read_text())[0]
         acts = {f["path"]: f["action"] for f in plan["files"]}
         self.assertEqual(acts.get("README.md"), "edited")
         self.assertEqual(acts.get("CLAUDE.md"), "replace")
@@ -326,7 +335,7 @@ class TestUpgrade(Base):
         self.assertNotIn("execution/tools/mine.py", acts)
         r = run(PY, EXEC / "upgrade.py", "--path", old, "--apply")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        applied = json.loads((TEMPLATE / ".tmp" / "upgrade" / "applied.json").read_text())["old-ws"]
+        applied = json.loads((self.out / "applied.json").read_text())["old-ws"]
         try:
             for p, data in before.items():
                 self.assertEqual((old / p).read_bytes(), data, f"{p} must be untouched")
