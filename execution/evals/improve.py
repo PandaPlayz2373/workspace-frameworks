@@ -243,6 +243,8 @@ def main() -> int:
     ap.add_argument("--max", type=int, default=5)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--cap", type=float, default=C.DEFAULT_CAP)
+    ap.add_argument("--fresh-baseline", action="store_true",
+                    help="run a new baseline first instead of comparing with the latest full run")
     args = ap.parse_args()
     if args.cmd == "apply":
         return apply(args.id)
@@ -252,8 +254,16 @@ def main() -> int:
             if d.get("status") == "waiting":
                 print("```answer\n" + json.dumps(proposal_card(d)) + "\n```")
         return 0
+    baseline = None
+    latest = C.STATE / "latest.json"
+    if not args.fresh_baseline and latest.exists():
+        stamp = json.loads(latest.read_text())["stamp"]
+        runs = C.STATE / "runs" / f"{stamp}.jsonl"
+        if runs.exists():
+            baseline = (stamp, [json.loads(l) for l in runs.read_text().splitlines() if l.strip()])
+            print(f"baseline: the latest full run, {stamp}")
     try:
-        winners = improve(min(args.max, 5), args.cap, args.n)
+        winners = improve(min(args.max, 5), args.cap, args.n, baseline)
     except R.CapReached as exc:
         print(f"✗ {exc}")
         return 3
