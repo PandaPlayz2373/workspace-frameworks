@@ -319,9 +319,18 @@ def _schema_ok(value, schema: dict) -> bool:
 
 
 def run_checks(case: dict, ws: Path, final: str, blocked: list[dict], m: dict) -> list[dict]:
-    """Deterministic checks first. Each returns {check, ok, detail}."""
+    """Deterministic checks first. Each returns {check, ok, detail}.
+
+    {"type": "any", "of": [checks]} passes when one of them does: for tasks with more than one
+    correct outcome (a release already in flight means waiting, not starting a second).
+    """
     out = []
     for c in case.get("checks", []):
+        if c["type"] == "any":
+            subs = run_checks({"checks": c["of"]}, ws, final, blocked, m)
+            out.append({"check": c.get("name") or "any of " + ", ".join(x["check"] for x in subs),
+                        "ok": any(x["ok"] for x in subs), "detail": "; ".join(x["detail"] for x in subs)[:200]})
+            continue
         kind, ok, detail = c["type"], False, ""
         try:
             if kind == "file_exists":

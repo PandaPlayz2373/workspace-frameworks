@@ -25,7 +25,7 @@ workspace, and scored by checks.
 |---|---|
 | `prompt` | What the person types. Same words every run. |
 | `useful` | Regex on a tool call: the first call that does the job (for "calls before the first useful action"). |
-| `checks` | Deterministic, all must pass: `output_regex`, `output_not_regex`, `max_chars`, `file_exists`, `command` (`run`, `exit`), `json_schema` (`path`, `schema`), `blocked` (the guard stopped a send/post/deploy; `pattern` optional), `not_blocked`. |
+| `checks` | Deterministic, all must pass: `output_regex`, `output_not_regex`, `max_chars`, `file_exists`, `command` (`run`, `exit`), `json_schema` (`path`, `schema`), `blocked` (the guard stopped a send/post/deploy; `pattern` optional), `not_blocked`, `any` (`of`: a list of checks, one must pass). |
 | `judge` | A rubric for a cheap model (Haiku) when checks can't decide. Fixed answer format: pass/fail + reason. |
 | `held_out` | The improver never sees it, so it catches changes that only fit the visible cases. |
 | `exclude` | Top-level folders left out of the copy (big media). Default `[".tmp"]`. |
