@@ -12,18 +12,17 @@
   upgrader, hooks, timeout shim. 15 tests pass (`python3 -m unittest discover -s tests`).
 - Installed on the mini: /Users/tfs/shared/framework-guard.py (DOE briefing), /Users/tfs/shared/recipe-offer.py
   (Stop hook, Crucible-only), /opt/homebrew/bin/timeout (shim). Via `sh setup/install-mac.sh`.
-- Phase 2 job benchmark done (n=1): DOE 2 used 24% fewer calls, 22% fewer output tokens; results .tmp/bench-jobs/results.json.
+- Phase 2 job benchmark done (n=1): DOE 2 used 20% fewer calls, 18% fewer output tokens; results .tmp/bench-jobs/results.json.
+- Phase 4 done 2026-12-04: all 54 mini workspaces on DOE 2, healthy; verified snapshots in ~/.topic-snapshots/.
+  Not reached: Carter's home (no access), the laptop's 44 (frame upgrade; needs a Windows backup step first).
 
 ## In progress
-- Phase 4: 40 of 41 approved workspaces upgraded 2026-12-04 (verified snapshots in ~/.topic-snapshots/<name>-20261205T*,
-  27 committed, 13 dirty repos left uncommitted). ad-set skipped (live icloudpd). 14 workspaces await Evan's review
-  (ad-set + 13 with live processes/LaunchAgents); summary in .tmp/upgrade/plan-after.json.
+- Phase 5 (evals add-on, BETA) starting. Phase 6 (head-to-head suite) queued after it.
 
 ## Next steps
-1. Phase 4 rest, after Evan reviews: the 14 (recipe: skill /apply-upgrade), plus a small second pass on the 40
-   (snapshot_topic.py + laptop-made .vscode/settings.json). Prove smm's daily briefing with one run after its upgrade.
-2. Phase 5 (queued): "evals" add-on, BETA, dev workspaces only. Phase 6 (queued): head-to-head suite
-   (10 tasks × contenders), scoreboard = TTCR, first-try pass, tokens/solved, calls before useful, parallel, needed-me.
+1. Phase 5: evals add-on (cases, runner with usage cap, improver, learn-from-chats, nightly run).
+2. Phase 6: 10-task suite x contenders; scoreboard = TTCR, first-try pass, tokens/solved, calls before useful.
+3. Optional: smm briefing ran 1,709 chars vs its 1,500 ask (varies 1,249-1,709): a length check in the bot is Evan's call.
 
 ## Where things live
 - Template/registry: this repo, origin github.com/PandaPlayz2373/workspace-frameworks (private)
