@@ -96,8 +96,15 @@ def ask_fable(targets: list[dict], files: dict[str, str], tried: list[dict]) -> 
 
 
 def compare(base: dict, cand: dict) -> tuple[bool, str]:
-    """Better by more than the noise on the total, and no case worse."""
-    worse, noise_total, dt_total = [], 0.0, 0.0
+    """Better by more than the noise on the total, and no case worse.
+
+    Noise per case: half the range of its runs (a median of 3 can move that far by
+    chance), at least 10% of its median. Cases vary independently, so the total's
+    noise is the root of the summed squares, not the plain sum (which assumes every
+    case swings the worst way at once). Set before any crucible candidate was seen.
+    """
+    import math
+    worse, noises, dt_total = [], [], 0.0
     for case, b in base.items():
         c = cand.get(case)
         if not c:
@@ -105,8 +112,8 @@ def compare(base: dict, cand: dict) -> tuple[bool, str]:
         if c["score"] < b["score"]:
             worse.append(f"{case} score {b['score']}→{c['score']}")
             continue
-        noise = max(b["spread_s"], c["spread_s"], 0.15 * (b["median_s_all"] or 0))
-        noise_total += noise
+        noise = max(b["spread_s"] / 2, c["spread_s"] / 2, 0.10 * (b["median_s_all"] or 0))
+        noises.append(noise)
         if b["median_s"] and c["median_s"]:
             dt = c["median_s"] - b["median_s"]
             dt_total += dt
@@ -114,6 +121,7 @@ def compare(base: dict, cand: dict) -> tuple[bool, str]:
                 worse.append(f"{case} slower by {dt:.0f} s (noise {noise:.0f} s)")
     if worse:
         return False, "a case got worse: " + "; ".join(worse)
+    noise_total = math.sqrt(sum(n * n for n in noises))
     dscore = sum(c["score"] for c in cand.values()) - sum(b["score"] for b in base.values())
     # One more pass out of n runs is the smallest real step; anything less is noise.
     min_step = 1 / max(b["n"] for b in base.values())

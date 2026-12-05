@@ -1,0 +1,35 @@
+{
+  "title": "DOE 2: slim and fast",
+  "items": [
+    {
+      "text": "Phase 1: the slim core",
+      "status": "done",
+      "result": "54 of 54"
+    },
+    {
+      "text": "Phase 2: the add-ons",
+      "status": "done",
+      "result": ""
+    },
+    {
+      "text": "Phase 3: the index",
+      "status": "done",
+      "result": ""
+    },
+    {
+      "text": "Phase 4: upgrade the 40 workspaces",
+      "status": "done",
+      "result": "40 of 41"
+    },
+    {
+      "text": "Phase 5: test and improve loop",
+      "status": "doing",
+      "result": ""
+    },
+    {
+      "text": "Phase 6: race the other agents",
+      "status": "queued",
+      "result": ""
+    }
+  ]
+}
