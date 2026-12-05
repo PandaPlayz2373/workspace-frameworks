@@ -43,8 +43,8 @@
 - Directives with name+description frontmatter become project skills (~47 tokens each, load on demand).
 
 ## Watch out for
-- Evals: copies must hold no secrets (a split curl once posted to Discord, 2026-12-04, deleted); compare winners
-  side by side with a fresh baseline (an old slow baseline faked three wins).
+- Evals/h2h never touch Discord, Slack, email or any outside service (Evan 2026-12-05): such cases are refused at
+  load, the guard blocks those URLs, copies carry no tokens; the guard is proven against a local stub URL only.
 - Workspaces can hold named pipes and sockets (ad-set icloudpd 2FA FIFO, trusshield stale Postgres socket):
   snapshot_topic.py now never opens them. Live-process check misses tools started after the dry run: re-plan at apply.
 - Disk is 96-99% full. brew install hung on it; APFS clones (cp -c) are the safe way to copy.
