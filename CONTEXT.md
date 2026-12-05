@@ -15,11 +15,13 @@
 - Phase 2 job benchmark done (n=1): DOE 2 used 24% fewer calls, 22% fewer output tokens; results .tmp/bench-jobs/results.json.
 
 ## In progress
-- STOPPED at phase 3: dry-run table sent to Evan, waiting for his OK before phase 4 (apply).
+- Phase 4: 40 of 41 approved workspaces upgraded 2026-12-04 (verified snapshots in ~/.topic-snapshots/<name>-20261205T*,
+  27 committed, 13 dirty repos left uncommitted). ad-set skipped (live icloudpd). 14 workspaces await Evan's review
+  (ad-set + 13 with live processes/LaunchAgents); summary in .tmp/upgrade/plan-after.json.
 
 ## Next steps
-1. Phase 4 (only after Evan's OK): upgrade.py --apply; 12 blocked workspaces need their file list reviewed;
-   prove social-media-manager's daily briefing with one run after.
+1. Phase 4 rest, after Evan reviews: the 14 (recipe: skill /apply-upgrade), plus a small second pass on the 40
+   (snapshot_topic.py + laptop-made .vscode/settings.json). Prove smm's daily briefing with one run after its upgrade.
 2. Phase 5 (queued): "evals" add-on, BETA, dev workspaces only. Phase 6 (queued): head-to-head suite
    (10 tasks × contenders), scoreboard = TTCR, first-try pass, tokens/solved, calls before useful, parallel, needed-me.
 
@@ -39,6 +41,8 @@
 - Directives with name+description frontmatter become project skills (~47 tokens each, load on demand).
 
 ## Watch out for
+- Workspaces can hold named pipes and sockets (ad-set icloudpd 2FA FIFO, trusshield stale Postgres socket):
+  snapshot_topic.py now never opens them. Live-process check misses tools started after the dry run: re-plan at apply.
 - Disk is 96-99% full. brew install hung on it; APFS clones (cp -c) are the safe way to copy.
 - Benchmarks in scratch copies must run behind tests/bench_guard.py: workspace notes use absolute paths,
   and /Users/Shared/crucible/requests/* triggers real deploys and releases.
