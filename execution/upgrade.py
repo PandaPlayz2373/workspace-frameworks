@@ -248,6 +248,20 @@ def plan(ws: Path) -> dict:
         blockers.append(f"LaunchAgent: {', '.join(live_agents)}")
     if not os.access(ws, os.W_OK):
         blockers.append("not writable")
+    # A file this account cannot write would leave the upgrade half-applied.
+    stuck = []
+    for f in files:
+        target = ws / f["path"]
+        if f["action"] == "replace" and target.exists() and not os.access(target, os.W_OK):
+            stuck.append(f["path"])
+        elif f["action"] in ("add", "remove"):
+            parent = target.parent
+            while not parent.exists() and parent != ws:
+                parent = parent.parent
+            if not os.access(parent, os.W_OK):
+                stuck.append(f["path"])
+    if stuck:
+        blockers.append(f"{len(stuck)} file(s) not writable by this account: {', '.join(stuck[:3])}")
     git_dirty = None
     if (ws / ".git").exists():
         st = subprocess.run(["git", "status", "--porcelain"], cwd=ws, capture_output=True, text=True)
@@ -324,18 +338,27 @@ def apply(p: dict) -> dict:
     sources = dict(core)
     for n in p["addons_on"]:
         sources.update(T.addon_paths(n))
-    done = {"snapshot": snap, "changed": []}
+    done = {"snapshot": snap, "changed": [], "skipped": [], "errors": []}
     for f in p["files"]:
         rel, action = f["path"], f["action"]
-        # Re-check at write time: the file may have changed since the dry run.
-        if action in ("add", "replace"):
-            now = T.plan_install(ws, rel, sources[rel], blobs)
-            if now == action:
-                T.do_install(ws, rel, sources[rel], action)
-                done["changed"].append(f"{action} {rel}")
-        elif action == "remove" and T.plan_remove(ws, rel, blobs) == "remove":
-            T.do_remove(ws, rel)
-            done["changed"].append(f"remove {rel}")
+        try:
+            # Re-check at write time: the file may have changed since the dry run.
+            if action in ("add", "replace"):
+                now = T.plan_install(ws, rel, sources[rel], blobs)
+                if now == action:
+                    T.do_install(ws, rel, sources[rel], action)
+                    done["changed"].append(f"{action} {rel}")
+                elif now != "same":
+                    done["skipped"].append(f"{rel}: now {now}")
+            elif action == "remove":
+                now = T.plan_remove(ws, rel, blobs)
+                if now == "remove":
+                    T.do_remove(ws, rel)
+                    done["changed"].append(f"remove {rel}")
+                elif now != "absent":
+                    done["skipped"].append(f"{rel}: now {now}")
+        except OSError as exc:
+            done["errors"].append(f"{rel}: {exc}")
     T.merge_gitignore(ws)
     (ws / ".tmp").mkdir(exist_ok=True)
     (ws / "state").mkdir(exist_ok=True)
@@ -383,7 +406,9 @@ def main() -> int:
             continue
         try:
             results[p["name"]] = apply(p)
-            print(f"done  {p['name']}: {len(results[p['name']]['changed'])} change(s), snapshot verified")
+            r = results[p["name"]]
+            print(f"done  {p['name']}: {len(r['changed'])} change(s), {len(r['skipped'])} skipped, "
+                  f"{len(r['errors'])} error(s), commit={r.get('commit', 'n/a')}, snapshot verified")
         except Exception as exc:  # one failure must not stop the rest
             results[p["name"]] = {"error": str(exc)}
             print(f"FAIL  {p['name']}: {exc}")
