@@ -124,8 +124,9 @@ def should_offer(payload: dict, crucible: bool | None = None) -> tuple[bool, dic
 REASON = (
     "This task took {calls} tool calls and no recipe covered it. Before you finish, offer to save what "
     "worked so the next time takes 1-3 calls: reply with ONE ```answer card titled \"Save this as a "
-    "recipe?\", a one-line lead naming what you would save (an execution/ script with its Use when / Run / "
-    "Takes header, or a directive, plus its INDEX line), and choices "
+    "recipe?\", a one-line lead in plain English saying what the recipe would let the user do next time and "
+    "how much faster (everyday words; no flags, file names or jargon), then a short note naming what you would save "
+    "(an execution/ script with its Use when / Run / Takes header, or a directive), and choices "
     "[{{\"id\":\"save\",\"label\":\"Save recipe\"}},{{\"id\":\"skip\",\"label\":\"Skip\"}}]. "
     "Do not create any file now; only if the user picks Save recipe. Keep the rest of your reply as it was."
 )

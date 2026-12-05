@@ -1,14 +1,14 @@
 ---
 name: apply-upgrade
-description: Upgrade existing DOE workspaces to the current template after a dry run the user approved. Use when asked to upgrade, apply DOE 2, or bring workspaces up to date.
+description: Brings your existing workspaces up to the newest DOE setup once you've approved the list of changes. Backs each one up first and never touches anything you changed yourself. Use when asked to upgrade or update workspaces.
 run: python3 execution/upgrade.py --apply --paths-file .tmp/upgrade/apply-list.txt
-takes: ~10-30 s per workspace (snapshot + verify + upgrade); background with a log
+takes: 10-30 seconds per workspace, runs in the background
 ---
 # Directive: apply_upgrade
 
 ## Goal
-Every approved workspace is on the current template, each with a verified snapshot taken first,
-and nothing the user edited was touched.
+Every workspace you approved is on the newest setup. Each one was backed up (and the backup checked)
+before anything changed, and nothing you edited yourself was touched.
 
 ## Inputs
 - The dry run the user saw: `.tmp/upgrade/plan.json` (from `python3 execution/upgrade.py`).

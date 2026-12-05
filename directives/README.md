@@ -34,6 +34,9 @@ Limits, timings, traps learned the hard way.
 ```
 
 The frontmatter makes the directive a recipe:
+- `description` is read by people as well as by Claude (skill list, INDEX, the save card), so write it in
+  plain English: what it does for you and when to use it, in everyday words. No flags, file names or jargon;
+  those go in `run` and the steps.
 - `name` (lowercase, hyphens) + `description` (what it does, then "Use when ...") register it as a
   project skill, `.claude/skills/<name>/SKILL.md`, which Claude loads on its own when a request
   matches (measured: ~47 tokens each in the skill list, the body only when used).
