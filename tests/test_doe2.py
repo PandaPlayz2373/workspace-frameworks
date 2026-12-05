@@ -323,6 +323,30 @@ class TestSnapshot(Base):
             shutil.rmtree(snap, ignore_errors=True)
 
 
+class TestSnapshotLiveWrites(Base):
+    def test_live_write_is_not_damage_but_tampering_is(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "a.txt").write_text("a")
+        (src / "download.log").write_text("1")
+        time.sleep(1.1)
+        tool = EXEC / "tools" / "snapshot_topic.py"
+        snap = Path(json.loads(subprocess.run(["python3", tool, "--path", src, "--force"], capture_output=True,
+                                              text=True).stdout)["snapshot"])
+        verify = lambda: json.loads(subprocess.run(["python3", tool, "--verify", snap], capture_output=True,
+                                                   text=True).stdout)
+        try:
+            (snap / "download.log").write_text("x")   # what a live download looks like (ad-set's icloudpd)
+            (src / "download.log").write_text("12")
+            v = verify()
+            self.assertEqual(v["verdict"], "intact")
+            self.assertEqual(v["changed_during_capture"], ["download.log"])
+            (snap / "a.txt").write_text("tampered")   # a file nobody touched differs: real damage
+            self.assertEqual(verify()["verdict"], "DAMAGED")
+        finally:
+            shutil.rmtree(snap, ignore_errors=True)
+
+
 class TestUpgrade(Base):
     def setUp(self):
         super().setUp()

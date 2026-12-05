@@ -30,6 +30,7 @@ import json
 import os
 import stat as _stat
 import subprocess
+import time
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -133,11 +134,13 @@ def snapshot(root: Path, hash_max: int, force: bool) -> dict:
     SNAPSHOT_ROOT.mkdir(parents=True, exist_ok=True)
     SNAPSHOT_ROOT.chmod(0o700)
 
+    started = time.time()
     manifest = build_manifest(root, hash_max)
     manifest.update({
         "source": str(root),
         "snapshot": str(dest),
         "created_utc": stamp,
+        "started_epoch": started,
         "git": topics.git_info(root),
         "launchd_labels": [r["label"] for r in topics.launchd_refs(root)],
         "claude_state": topics.claude_state(root),
@@ -186,6 +189,25 @@ def verify(snapshot_dir: Path) -> dict:
         if current["symlinks"].get(rel) != target
     ]
 
+    # A file a live process wrote while the copy was running (a download log, a
+    # .part file renamed on completion) differs because it changed, not because
+    # the clone is damaged. Counted separately; anything else still fails.
+    started = manifest.get("started_epoch")
+    live: list[str] = []
+    if started is not None:
+        source = Path(manifest["source"])
+
+        def changed_since_start(rel: str) -> bool:
+            try:
+                return (source / rel).stat().st_mtime >= started
+            except FileNotFoundError:
+                return True  # renamed or deleted by its writer after capture
+            except OSError:
+                return False
+
+        live = [r for r in missing + corrupt if changed_since_start(r)]
+        missing = [r for r in missing if r not in live]
+        corrupt = [r for r in corrupt if r not in live]
     ok = not (missing or corrupt or link_drift)
     return {
         "ok": ok,
@@ -197,6 +219,7 @@ def verify(snapshot_dir: Path) -> dict:
         "corrupt": corrupt[:20], "corrupt_count": len(corrupt),
         "symlink_drift": link_drift[:20], "symlink_drift_count": len(link_drift),
         "extra_count": len(extra),
+        "changed_during_capture": live[:20], "changed_during_capture_count": len(live),
     }
 
 
