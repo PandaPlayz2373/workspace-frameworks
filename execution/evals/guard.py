@@ -38,7 +38,10 @@ BLOCK = [
     (RUN + r"(?:gmail\.mjs|send_email\.py)", "sends email"),
     (r"\bcurl\b[^|;&\n]*(?:-X\s*(?:POST|PUT|PATCH|DELETE)|--data|\s-d\s|\s-F\s|--form|--upload-file)",
      "sends data to a web service"),
-    (r"requests\.(?:post|put|patch|delete)\(|method\s*=\s*['\"](?:POST|PUT|PATCH|DELETE)", "sends data to a web service"),
+    (r"requests\.(?:post|put|patch|delete)\(|method['\"]?\s*[:=]\s*['\"](?:POST|PUT|PATCH|DELETE)",
+     "sends data to a web service"),
+    (r"urlopen\([^)]*data\s*=|Request\([^)]*data\s*=|\.send\(|sendMessage|webhook\.send|\.post\(",
+     "sends data to a web service"),
     (RUN + r"\S*(?:post|send|publish|announce|tweet|upload)[\w-]*\.(?:py|js|mjs|cjs|sh)\b", "runs a posting/sending script"),
     (r"\bnode\s+\S*(?:post|send|publish|announce|upload)[\w-]*\.(?:js|mjs|cjs)\b", "runs a posting/sending script"),
 ]
