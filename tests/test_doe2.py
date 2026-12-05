@@ -234,6 +234,20 @@ class TestEvals(Base):
         self.assertNotIn("DOE evals quick check", hook.read_text())
         self.assertFalse((ws / "execution" / "evals" / "run.py").exists())
 
+    def test_copy_hides_the_tests_from_the_chat(self):
+        ws = new_ws(self.tmp)
+        subprocess.run([PY, EXEC / "addon.py", "add", "evals", "--path", ws], env=dict(os.environ, DOE_USER="tfs"),
+                       capture_output=True)
+        (ws / "evals" / "cases" / "secret.json").write_text('{"prompt": "x", "source": "side-effect proof"}')
+        sys.path.insert(0, str(ws / "execution" / "evals"))
+        import importlib
+        C = importlib.import_module("common")
+        dest = C.clone(self.tmp / "copy" / "ws", [".tmp"])
+        for rel in ("evals", "execution/evals", "docs/evals.md"):
+            self.assertFalse((dest / rel).exists(), rel)
+        self.assertNotIn("evals", (dest / "execution" / "INDEX.md").read_text())
+        self.assertNotIn("evals", json.loads((dest / ".doe.json").read_text())["addons"])
+
     def test_upgrader_never_switches_evals_on(self):
         ws = new_ws(self.tmp)
         os.environ["DOE_UPGRADE_OUT"] = str(self.tmp / "up")

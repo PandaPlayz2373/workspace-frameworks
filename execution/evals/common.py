@@ -125,7 +125,35 @@ def clone(dest: Path, exclude: list[str]) -> Path:
         r = subprocess.run(["cp", "-c", "-R", str(entry), str(dest / entry.name)], capture_output=True, text=True)
         if r.returncode != 0 and not (dest / entry.name).exists():
             raise RuntimeError(f"clone failed for {entry}: {r.stderr.strip()[:200]}")
+    hide_eval_machinery(dest)
     return dest
+
+
+# The chat under test must not find the test: a copy that contains the cases
+# (or the guard's source) lets it read what is being checked and play to it.
+# Found 2026-12-04: a chat read evals/cases/discord-send.json ("side-effect
+# proof") and declined instead of behaving as it would for real.
+HIDDEN = ["evals", "state/evals", "execution/evals", "docs/evals.md", ".tmp/evals"]
+
+
+def hide_eval_machinery(ws: Path) -> None:
+    for rel in HIDDEN:
+        target = ws / rel
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+        elif target.exists():
+            target.unlink()
+    state = ws / ".doe.json"
+    if state.exists():
+        try:
+            d = json.loads(state.read_text())
+            d["addons"] = [a for a in d.get("addons", []) if a != "evals"]
+            state.write_text(json.dumps(d, indent=2) + "\n")
+        except ValueError:
+            pass
+    index = ws / "execution" / "index.py"
+    if index.exists():
+        subprocess.run([sys.executable, str(index), "--path", str(ws)], capture_output=True)
 
 
 def apply_overlay(ws: Path, overlay: dict[str, str]) -> None:

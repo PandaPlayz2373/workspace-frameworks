@@ -60,7 +60,10 @@ def run_one(case: dict, rep: int, stamp: str, model: str | None, overlay: dict, 
             return None
     logs = C.SCRATCH_LOGS / stamp
     logs.mkdir(parents=True, exist_ok=True)
-    ws = C.CLONES / stamp / f"{case['id']}-{rep}" / C.ROOT.name
+    # An opaque folder name: the path is visible to the chat, and a case name in it
+    # ("discord-send-1") tells it what is being tested.
+    import secrets
+    ws = C.CLONES / stamp / secrets.token_hex(4) / C.ROOT.name
     try:
         C.clone(ws, case.get("exclude", [".tmp"]))
         C.apply_overlay(ws, overlay)
