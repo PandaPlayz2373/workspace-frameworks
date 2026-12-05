@@ -82,8 +82,23 @@ def turn_events(transcript: Path) -> list[dict]:
     return events[start:]
 
 
-def assess(events: list[dict]) -> dict:
+def recipe_runs(cwd: Path) -> list[str]:
+    """The `run:` command of every directive, so running one counts as using a recipe."""
+    out = []
+    for p in sorted((cwd / "directives").glob("*.md")):
+        try:
+            head = p.read_text(encoding="utf-8", errors="replace")[:2000]
+        except OSError:
+            continue
+        m = re.search(r"(?m)^run:\s*(.+)$", head)
+        if m and len(m.group(1).strip()) > 12:
+            out.append(m.group(1).strip()[:40])
+    return out
+
+
+def assess(events: list[dict], runs: list[str] | None = None) -> dict:
     calls, used, saved, offered = 0, False, False, False
+    runs = runs or []
     for ev in events:
         if ev["type"] != "assistant":
             continue
@@ -102,6 +117,13 @@ def assess(events: list[dict]) -> dict:
                     used = True
             if name in ("Write", "Edit") and re.search(r"/(execution|directives)/", target):
                 saved = True
+            if name == "Bash":
+                # Running a directive's own command is using the recipe; a shell
+                # write into execution/ or directives/ is saving one.
+                if any(r in target for r in runs):
+                    used = True
+                if re.search(r"(write_text|open\([^)]*['\"]w|sed -i|>\s*\S*|tee\s+\S*)[^\n]*\b(execution|directives)/", target):
+                    saved = True
     return {"calls": calls, "used_recipe": used, "saved": saved, "offered": offered}
 
 
@@ -116,7 +138,7 @@ def should_offer(payload: dict, crucible: bool | None = None) -> tuple[bool, dic
     transcript = Path(payload.get("transcript_path") or "")
     if not transcript.is_file():
         return False, {}
-    info = assess(turn_events(transcript))
+    info = assess(turn_events(transcript), recipe_runs(cwd))
     ok = info["calls"] >= MIN_CALLS and not (info["used_recipe"] or info["saved"] or info["offered"])
     return ok, info
 
