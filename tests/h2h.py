@@ -55,6 +55,40 @@ CLAUDE_CONTENDERS = {
     # Replaced by the lever screening's winner; until then: lower effort only.
     "doe2-instant": {"model": OPUS, "effort": "low", "briefing": True, "variant": "doe2"},
 }
+
+# Levers: DOE 2 with exactly one thing changed. Screened on a 4-task subset, n=2.
+DOER = """---
+name: doer
+description: Carries out concrete steps the main agent has already planned: run these commands, edit this file, check this output. Use for every step once the plan is clear.
+model: haiku
+---
+Do exactly the steps you are given, in order, batching independent commands into one call.
+Report what you ran and what came back, in a few lines. Do not re-plan or explore beyond the steps.
+"""
+ROUTE_NOTE = """
+
+## Doing the steps (lever: routing)
+Plan the task yourself, then hand each batch of concrete steps (commands, edits, checks) to the `doer`
+subagent, which runs on a faster model. Keep the thinking here and the doing there.
+"""
+PARALLEL_NOTE = """
+
+## Batch everything independent (lever: parallel)
+Before each step, list what else can run at the same time and send it in the same message. Several shell
+commands with no dependency go into ONE Bash call joined with `&` and `wait`, or one call per line through
+`/Users/tfs/.crucible/bin/crucible par`. One call that does three things beats three calls.
+"""
+CLAUDE_CONTENDERS.update({
+    "lev-sonnet": {"model": "claude-sonnet-5-5", "effort": "medium", "briefing": True, "variant": "doe2"},
+    "lev-route": {"model": OPUS, "effort": "medium", "briefing": True, "variant": "doe2",
+                  "append_claude": ROUTE_NOTE, "agents": {"doer": DOER}},
+    "lev-effort-low": {"model": OPUS, "effort": "low", "briefing": True, "variant": "doe2"},
+    "lev-parallel": {"model": OPUS, "effort": "medium", "briefing": True, "variant": "doe2",
+                     "append_claude": PARALLEL_NOTE},
+    "lev-no-briefing": {"model": OPUS, "effort": "medium", "briefing": False, "variant": "doe2"},
+})
+LEVERS = ["doe2", "lev-sonnet", "lev-route", "lev-effort-low", "lev-parallel", "lev-no-briefing"]
+LEVER_TASKS = ["a-bugfix-transcript", "e-launchd-127", "g-video-metadata-frame", "i-recall-where"]
 # Gemini is not in the default set: on this Mac it hangs at startup with no output (its saved Google
 # login expired 2026-10-04 and a headless run never refreshes or asks). Pass --contender gemini after
 # signing it in again with an interactive `gemini`.
@@ -208,7 +242,14 @@ def one(task: dict, contender: str, rep: int, outdir: Path, cap: float, lock, st
     base = {"task": task["id"], "category": task.get("category"), "contender": contender, "rep": rep}
     try:
         clone(src, ws, task.get("exclude", [".tmp"]))
-        make_variant(ws, CLAUDE_CONTENDERS.get(contender, {}).get("variant", "doe2"))
+        spec = CLAUDE_CONTENDERS.get(contender, {})
+        make_variant(ws, spec.get("variant", "doe2"))
+        if spec.get("append_claude") and (ws / "CLAUDE.md").exists():
+            with (ws / "CLAUDE.md").open("a") as fh:
+                fh.write(spec["append_claude"])
+        for name, text in (spec.get("agents") or {}).items():
+            (ws / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
+            (ws / ".claude" / "agents" / f"{name}.md").write_text(text)
         # Every contender starts from a clean tree: the variant's removals and the stripped
         # secrets become one neutral commit before the task's own setup (which may check
         # `git status` is clean). Found in the pilot: plain/doe1 failed setup without this.
@@ -259,7 +300,7 @@ def summarize(rows: list[dict]) -> str:
         if r.get("setup_failed") or r.get("error"):
             continue
         cell.setdefault((r["task"], r["contender"]), []).append(r)
-    contenders = [c for c in ALL if any(k[1] == c for k in cell)]
+    contenders = [c for c in dict.fromkeys(ALL + LEVERS) if any(k[1] == c for k in cell)]
     tasks = sorted({k[0] for k in cell})
     lines = ["| Task | " + " | ".join(contenders) + " |", "|---|" + "---|" * len(contenders)]
     for t in tasks:
@@ -296,6 +337,9 @@ def main() -> int:
         print(summarize([json.loads(l) for l in Path(args.summarize).read_text().splitlines() if l.strip()]))
         return 0
     contenders = ALL if (not args.contender or "all" in args.contender) else args.contender
+    if "levers" in contenders:
+        contenders = LEVERS
+        args.task = args.task or LEVER_TASKS
     for c, why in NOT_RUN.items():
         if c not in contenders:
             print(f"not run: {c}: {why}")
