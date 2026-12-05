@@ -1,0 +1,13 @@
+{
+  "jobs": {
+    "h2h-levers": {
+      "at": [
+        "22:00"
+      ],
+      "days": null,
+      "tools": [],
+      "notify": false,
+      "script": "python3 tests/h2h.py --contender levers --n 2 --out .tmp/bench/levers-2026-12-05 > .tmp/bench/levers-2026-12-05.log 2>&1; python3 execution/schedule.py remove h2h-levers"
+    }
+  }
+}

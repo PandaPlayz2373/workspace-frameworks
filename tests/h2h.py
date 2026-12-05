@@ -294,6 +294,36 @@ def one(task: dict, contender: str, rep: int, outdir: Path, cap: float, lock, st
         shutil.rmtree(ws.parent, ignore_errors=True)
 
 
+def pick_instant(path: Path) -> str:
+    """Set doe2-instant to the lever with the lowest summed median TTCR among those that passed
+    at least as often as plain DOE 2 on the lever subset. No lever qualifies: keep the default."""
+    rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    by: dict = {}
+    for r in rows:
+        if r.get("passed") is None:
+            continue
+        by.setdefault(r["contender"], {}).setdefault(r["task"], []).append(r)
+    def score(c):
+        tasks = by.get(c, {})
+        passes = sum(1 for rs in tasks.values() for r in rs if r["passed"])
+        times = [statistics.median([r["wall_s"] for r in rs]) for rs in tasks.values()]
+        return passes, sum(times) if times else float("inf")
+    if "doe2" not in by:
+        return "instant: no doe2 baseline in the lever results; keeping the default"
+    base_pass, base_time = score("doe2")
+    best = None
+    for c in by:
+        if not c.startswith("lev-"):
+            continue
+        passes, total = score(c)
+        if passes >= base_pass and total < base_time and (best is None or total < best[1]):
+            best = (c, total)
+    if not best:
+        return f"instant: no lever beat doe2 ({base_time:.0f} s) without losing passes; keeping the default"
+    CLAUDE_CONTENDERS["doe2-instant"] = dict(CLAUDE_CONTENDERS[best[0]])
+    return f"instant: doe2-instant = {best[0]} ({best[1]:.0f} s vs doe2 {base_time:.0f} s on the lever subset)"
+
+
 def summarize(rows: list[dict]) -> str:
     cell: dict = {}
     for r in rows:
@@ -332,7 +362,11 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--summarize", help="print the table for an existing results.jsonl")
+    ap.add_argument("--rep-offset", type=int, default=0, help="number reps from offset+1 (spread n=3 over nights)")
+    ap.add_argument("--instant-from", help="lever results.jsonl: doe2-instant takes the fastest lever that kept the pass rate")
     args = ap.parse_args()
+    if args.instant_from and Path(args.instant_from).exists():
+        print(pick_instant(Path(args.instant_from)))
     if args.summarize:
         print(summarize([json.loads(l) for l in Path(args.summarize).read_text().splitlines() if l.strip()]))
         return 0
@@ -346,7 +380,8 @@ def main() -> int:
     tasks = load_tasks(args.task)
     outdir = Path(args.out or TEMPLATE / ".tmp" / "bench" / datetime.date.today().isoformat())
     outdir.mkdir(parents=True, exist_ok=True)
-    jobs = [(t, c, r) for t in tasks for c in contenders for r in range(1, args.n + 1)]
+    jobs = [(t, c, r) for t in tasks for c in contenders
+            for r in range(args.rep_offset + 1, args.rep_offset + args.n + 1)]
     rng = random.Random(args.seed if args.seed is not None else time.time_ns())
     rng.shuffle(jobs)  # time of day and a warm cache favour nobody
     lock, state = threading.Lock(), {}
