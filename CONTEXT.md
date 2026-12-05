@@ -17,12 +17,12 @@
   Not reached: Carter's home (no access), the laptop's 44 (frame upgrade; needs a Windows backup step first).
 
 ## In progress
-- Phase 5 (evals add-on, BETA) starting. Phase 6 (head-to-head suite) queued after it.
+- Phase 5 evals add-on built (beta) and run on crucible + social-media-manager; waiting on Evan's nightly-cost pick.
 
 ## Next steps
-1. Phase 5: evals add-on (cases, runner with usage cap, improver, learn-from-chats, nightly run).
-2. Phase 6: 10-task suite x contenders; scoreboard = TTCR, first-try pass, tokens/solved, calls before useful.
-3. Optional: smm briefing ran 1,709 chars vs its 1,500 ask (varies 1,249-1,709): a length check in the bot is Evan's call.
+1. Install the nightly eval at Evan's chosen cost (schedule.py add evals-nightly --script ...); default 1 candidate.
+2. Re-test proposal 20261205-001440-1 (CLAUDE.md working-loop line) at n=5 side by side; if it holds, put it in the template.
+3. Phase 6: 10-task head-to-head suite (scoreboard = TTCR, first-try pass, tokens/solved, calls before useful).
 
 ## Where things live
 - Template/registry: this repo, origin github.com/PandaPlayz2373/workspace-frameworks (private)
@@ -40,6 +40,8 @@
 - Directives with name+description frontmatter become project skills (~47 tokens each, load on demand).
 
 ## Watch out for
+- Evals: copies must hold no secrets (a split curl once posted to Discord, 2026-12-04, deleted); compare winners
+  side by side with a fresh baseline (an old slow baseline faked three wins).
 - Workspaces can hold named pipes and sockets (ad-set icloudpd 2FA FIFO, trusshield stale Postgres socket):
   snapshot_topic.py now never opens them. Live-process check misses tools started after the dry run: re-plan at apply.
 - Disk is 96-99% full. brew install hung on it; APFS clones (cp -c) are the safe way to copy.
