@@ -71,11 +71,10 @@ def _token() -> str:
     return o["accessToken"]
 
 
-def plan_usage() -> dict:
-    """Plan usage the way Claude Code's /usage reads it (read-only).
+USAGE_CACHE = Path.home() / ".cache" / "doe-evals" / "usage.json"
 
-    Returns {"session": %, "weekly": %, "binding": max of the two, "resets": iso}.
-    """
+
+def _fetch_usage() -> dict:
     req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
         "Authorization": f"Bearer {_token()}", "anthropic-beta": "oauth-2025-04-20",
         "Content-Type": "application/json", "User-Agent": "claude-code/2.1.310"})
@@ -85,6 +84,32 @@ def plan_usage() -> dict:
     weekly = float(((u.get("seven_day") or {}).get("utilization")) or 0)
     return {"session": session, "weekly": weekly, "binding": max(session, weekly),
             "resets": ((u.get("seven_day") or {}).get("resets_at"))}
+
+
+def plan_usage(max_age: float = 60, stale_ok: float = 900) -> dict:
+    """Plan usage the way Claude Code's /usage reads it (read-only).
+
+    Returns {"session": %, "weekly": %, "binding": the larger, "resets": iso}. One reading is
+    shared by every run on this Mac for max_age seconds (the endpoint answers 429 when polled
+    hard). If it can't be read, a reading up to stale_ok seconds old is used; older than that
+    raises, and the caller treats unknown usage as over the cap.
+    """
+    cached = None
+    try:
+        cached = json.loads(USAGE_CACHE.read_text())
+        if time.time() - cached["at"] < max_age:
+            return cached["data"]
+    except (OSError, ValueError, KeyError):
+        cached = None
+    try:
+        data = _fetch_usage()
+    except Exception as exc:
+        if cached and time.time() - cached["at"] < stale_ok:
+            return {**cached["data"], "stale": True}
+        raise RuntimeError(f"cannot read plan usage ({exc})") from exc
+    USAGE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    USAGE_CACHE.write_text(json.dumps({"at": time.time(), "data": data}))
+    return data
 
 
 # --- throwaway copies ------------------------------------------------------------

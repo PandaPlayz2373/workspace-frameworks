@@ -52,10 +52,10 @@ def run_one(case: dict, rep: int, stamp: str, model: str | None, overlay: dict, 
             return None
         try:
             u = C.plan_usage()["binding"]
-        except Exception as exc:
-            u = None
-            state.setdefault("usage_errors", []).append(str(exc))
-        if u is not None and u > cap:
+        except Exception as exc:  # unknown usage counts as over the cap
+            state["stopped"] = f"plan usage unknown ({exc})"
+            return None
+        if u > cap:
             state["stopped"] = f"plan usage {u:.1f}% is over the {cap:.0f}% cap"
             return None
     logs = C.SCRATCH_LOGS / stamp
@@ -85,7 +85,10 @@ def run_one(case: dict, rep: int, stamp: str, model: str | None, overlay: dict, 
 
 def run(cases: list[dict], n: int, model: str | None, overlay: dict, cap: float, parallel: int,
         label: str = "") -> tuple[str, list[dict], dict]:
-    u = C.plan_usage()["binding"]
+    try:
+        u = C.plan_usage()["binding"]
+    except Exception as exc:
+        raise CapReached(f"{exc}; not starting")
     if u > cap:
         raise CapReached(f"plan usage is {u:.1f}%, over the {cap:.0f}% cap; not starting")
     stamp = C.now_stamp() + (f"-{label}" if label else "")

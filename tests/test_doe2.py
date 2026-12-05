@@ -181,7 +181,24 @@ class TestRecipeOffer(Base):
                                          crucible=True)[0])
 
 
+def _forget_workspace_modules():
+    """Imports from a temp workspace must not leak into the next test."""
+    for name in list(sys.modules):
+        if name in ("config", "common", "run", "improve", "learn", "guard", "lib") or name.startswith("lib."):
+            sys.modules.pop(name, None)
+
+
 class TestEvals(Base):
+    def setUp(self):
+        super().setUp()
+        self._path = list(sys.path)
+        _forget_workspace_modules()
+
+    def tearDown(self):
+        sys.path[:] = self._path
+        _forget_workspace_modules()
+        super().tearDown()
+
     def _mods(self):
         import importlib.util
         mods = {}
@@ -273,6 +290,44 @@ class TestEvals(Base):
         self.assertIn("h", why)
         self.assertFalse(m.compare(base, {"a": s(2 / 3, 58), "b": s(1.0, 29), "h": s(1.0, 39, held=True)})[0],
                          "2 s faster is inside the noise")
+
+
+class TestEvalsCap(Base):
+    def setUp(self):
+        super().setUp()
+        self._path = list(sys.path)
+        _forget_workspace_modules()
+
+    def tearDown(self):
+        sys.path[:] = self._path
+        _forget_workspace_modules()
+        super().tearDown()
+
+    def test_run_stops_when_usage_crosses_the_cap(self):
+        """Usage climbs past the cap after the first case: no further case starts."""
+        ws = new_ws(self.tmp)
+        env = dict(os.environ, DOE_USER="tfs")
+        subprocess.run([PY, EXEC / "addon.py", "add", "evals", "--path", ws], env=env, capture_output=True)
+        sys.path.insert(0, str(ws / "execution" / "evals"))
+        import importlib
+        for m in ("common", "run"):
+            sys.modules.pop(m, None)
+        C = importlib.import_module("common")
+        R = importlib.import_module("run")
+        readings = iter([10.0, 10.0, 75.0, 75.0, 75.0, 75.0])
+        C.plan_usage = lambda: {"binding": next(readings), "session": 0, "weekly": 0}
+        R.run_one.__globals__["C"] = C
+        started = []
+        def fake_chat(ws_, prompt, guard_log, timeout, model=None, extra=None):
+            started.append(prompt)
+            return [{"type": "result", "result": "ok", "usage": {}}], 1.0
+        C.run_chat = fake_chat
+        cases = [{"id": f"c{i}", "prompt": f"p{i}", "checks": []} for i in range(4)]
+        stamp, results, state = R.run(cases, 1, None, {}, 60.0, 1)
+        self.assertEqual(len(started), 1, "only the run that started under the cap")
+        self.assertIn("over the 60% cap", state["stopped"])
+        for m in ("common", "run"):
+            sys.modules.pop(m, None)
 
 
 class TestContextTrim(Base):
