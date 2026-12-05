@@ -23,7 +23,9 @@ python3 execution/schedule.py add evals-nightly --at 03:30 --script "python3 exe
   the cap (default 60%, `EVALS_USAGE_CAP` or `--cap`) and stops starting runs once it is crossed.
 - **Improver**: asks Fable for ONE small change to ONE file (CLAUDE.md, a directive, a recipe header), runs the
   full eval with it swapped into the copies, and keeps it only if the total score beats the baseline by more
-  than the run-to-run noise and no case (held-out included) gets worse. Rejections and reasons go to
+  than the run-to-run noise and no case (held-out included) gets worse, then wins again side by side against a
+  fresh baseline run at the same time (a slow old baseline once made three ordinary changes look like wins).
+  Rejections and reasons go to
   `state/evals/rejected.jsonl`. It never edits a real file.
 - **Learning from chats**: with evals on, a chat where you corrected Claude ("no", "that's wrong", "I said") or a
   step took 3+ tries ends with "Save this as a test?". Save runs `learn.py save`, secrets scrubbed.

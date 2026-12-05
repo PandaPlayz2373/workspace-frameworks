@@ -132,6 +132,32 @@ def compare(base: dict, cand: dict) -> tuple[bool, str]:
     return False, f"not better than noise (score {dscore:+.2f}, time {dt_total:+.0f} s vs noise {noise_total:.0f} s)"
 
 
+def confirm(cases: list[dict], n: int, file: str, variant: str, cap: float, i: int) -> tuple[bool, str]:
+    """Run the unchanged workspace and the candidate side by side, then compare again."""
+    import threading
+    out: dict = {}
+
+    def go(key, overlay):
+        try:
+            out[key] = R.run(cases, n, None, overlay, cap, 2, f"confirm{i}-{key}")
+        except R.CapReached as exc:
+            out[key] = exc
+
+    threads = [threading.Thread(target=go, args=("base", {})),
+               threading.Thread(target=go, args=("cand", {file: variant}))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    for key in ("base", "cand"):
+        if isinstance(out.get(key), Exception):
+            return False, f"confirmation not run: {out[key]}"
+        if out[key][2].get("stopped"):
+            return False, f"confirmation stopped: {out[key][2]['stopped']}"
+    ok, reason = compare(C.summarize(out["base"][1]), C.summarize(out["cand"][1]))
+    return ok, f"side by side with a fresh baseline: {reason}"
+
+
 def improve(max_candidates: int = 5, cap: float = C.DEFAULT_CAP, n: int = 3,
             baseline: tuple | None = None) -> list[dict]:
     cases = C.load_cases()
@@ -182,6 +208,12 @@ def improve(max_candidates: int = 5, cap: float = C.DEFAULT_CAP, n: int = 3,
             break
         cand = C.summarize(vresults)
         ok, reason = compare(base, cand)
+        if ok:
+            # Confirm against a fresh baseline run at the same time, under the same load.
+            # Found 2026-12-05: three candidates "won" by 393-482 s against a baseline whose
+            # release median happened to be 560 s; side by side the best was 93 s faster,
+            # inside the noise. A win that only shows against an old run is not a win.
+            ok, reason = confirm(cases, n, idea["file"], variant, cap, i)
         record = {"id": f"{stamp}-{i}", "file": idea["file"], "old": idea["old"], "new": idea["new"],
                   "why": idea.get("why", ""), "reason": reason, "before": base, "after": cand,
                   "diff": "".join(difflib.unified_diff(full.splitlines(True), variant.splitlines(True),
