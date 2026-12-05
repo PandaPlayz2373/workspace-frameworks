@@ -130,6 +130,39 @@ def assess(events: list[dict], runs: list[str] | None = None) -> dict:
     return {"calls": calls, "used_recipe": used, "saved": saved, "offered": offered}
 
 
+def pending_offer(transcript: Path, turns: int = 3) -> bool:
+    """A save card from one of the last few turns that nobody answered yet: don't stack another."""
+    size = transcript.stat().st_size
+    with transcript.open("rb") as fh:
+        if size > TAIL_BYTES:
+            fh.seek(size - TAIL_BYTES)
+            fh.readline()
+        lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    humans, offered_at, answered = 0, None, False
+    for line in reversed(lines):
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+        content = msg.get("content")
+        if ev.get("type") == "user" and not ev.get("isMeta") and (isinstance(content, str) or (
+                isinstance(content, list) and content and not any(
+                    isinstance(b, dict) and b.get("type") == "tool_result" for b in content))):
+            text = content if isinstance(content, str) else " ".join(
+                b.get("text", "") for b in content if isinstance(b, dict))
+            if offered_at is None and re.search(r"I pick: (Save recipe|Skip|Save test)", text):
+                answered = True
+            humans += 1
+            if humans > turns:
+                break
+        if ev.get("type") == "assistant" and offered_at is None:
+            for b in content or []:
+                if isinstance(b, dict) and b.get("type") == "text" and "Save this as a" in b.get("text", ""):
+                    offered_at = humans
+    return offered_at is not None and not answered
+
+
 def should_offer(payload: dict, crucible: bool | None = None) -> tuple[bool, dict]:
     if payload.get("stop_hook_active"):
         return False, {}
@@ -140,6 +173,8 @@ def should_offer(payload: dict, crucible: bool | None = None) -> tuple[bool, dic
         return False, {}
     transcript = Path(payload.get("transcript_path") or "")
     if not transcript.is_file():
+        return False, {}
+    if pending_offer(transcript):
         return False, {}
     info = assess(turn_events(transcript), recipe_runs(cwd))
     ok = info["calls"] >= MIN_CALLS and not (info["used_recipe"] or info["saved"] or info["offered"])
