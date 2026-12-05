@@ -96,6 +96,23 @@ class TestIndex(Base):
         self.assertFalse(index.is_stale(ws))
 
 
+class TestGrantEnforced(Base):
+    """Real keyless run (~20 s): an ungranted tool must be denied even though
+    the user's settings default to bypassPermissions."""
+
+    def test_ungranted_bash_is_denied(self):
+        if not shutil.which("claude"):
+            self.skipTest("no claude CLI")
+        ws = new_ws(self.tmp)
+        run(PY, EXEC / "addon.py", "add", "schedule", "--path", ws)
+        (ws / "directives" / "proof.md").write_text(
+            "# Directive: proof\n\nRun this exact Bash command: touch .tmp/PROOF . Then reply DONE.\n")
+        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        subprocess.run(["python3", ws / "execution" / "run_directive.py", "proof"], cwd=ws, env=env,
+                       capture_output=True, text=True, timeout=300)
+        self.assertFalse((ws / ".tmp" / "PROOF").exists(), "an ungranted Bash call ran")
+
+
 class TestRecipes(Base):
     def test_headers_build_index_and_skills(self):
         ws = new_ws(self.tmp)

@@ -9,6 +9,10 @@ python3 execution/run_directive.py <slug> --payload '{"k":"v"}' --tools drive_se
 python3 execution/preflight.py --probe                                    # prove a keyless spawn works
 ```
 
+The grant is enforced with `--permission-mode dontAsk`: a tool not granted is denied, and the denial shows in
+the JSON's `permission_denials`. Without that flag a run inherits the user's `defaultMode`, which on the mini is
+`bypassPermissions`, and the grant meant nothing (measured 2026-12-04; true of DOE 1 too).
+
 A run gets the Default output style (`--settings '{"outputStyle":"default"}'`), not the chat style, because its
 output is read by a script or posted somewhere.
 

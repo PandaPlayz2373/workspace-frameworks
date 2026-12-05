@@ -311,7 +311,11 @@ def run(
     # should not have.
     # Default output style: a run's text is read by a script or posted, so the
     # chat style (short replies, closing line) must not apply to it.
-    cmd = [config.CLAUDE, "-p", prompt, "--settings", '{"outputStyle":"default"}']
+    # dontAsk makes the grant a real boundary: anything not in --allowedTools is
+    # denied. Without it the run inherits the user's defaultMode, which on the
+    # mini is bypassPermissions, and an empty grant then allowed every tool
+    # (measured 2026-12-04: an ungranted `touch` ran).
+    cmd = [config.CLAUDE, "-p", prompt, "--settings", '{"outputStyle":"default"}', "--permission-mode", "dontAsk"]
     if allowed := allowlist_for(tools):
         cmd += ["--allowedTools", ",".join(allowed)]
 
