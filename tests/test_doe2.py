@@ -374,6 +374,14 @@ class TestUpgrade(Base):
         os.environ.pop("DOE_UPGRADE_OUT", None)
         super().tearDown()
 
+    def test_recorded_addon_survives_upgrade(self):
+        ws = new_ws(self.tmp)
+        self.assertEqual(run(PY, EXEC / "addon.py", "add", "meta", "--path", ws).returncode, 0)
+        r = run(PY, EXEC / "upgrade.py", "--path", ws)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        acts = {f["path"]: f["action"] for f in json.loads((self.out / "plan.json").read_text())[0]["files"]}
+        self.assertNotIn(acts.get("execution/tools/ig_posts.py"), ("remove",), "a hand-added add-on must not be removed")
+
     def test_upgrade_replaces_only_unedited(self):
         old = self.tmp / "old-ws"
         old.mkdir()

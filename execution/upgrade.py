@@ -213,7 +213,13 @@ def plan(ws: Path) -> dict:
     timed = [a for a in agents if a["timed"] and not a["paused"]]
     if timed:
         why["schedule"] = f"{len(timed)} timed LaunchAgent(s)"
-    on = T.with_requires([n for n in why if n in all_addons])
+    # Add-ons recorded as on (.doe.json) stay on even with no signal in the code:
+    # someone switched them on deliberately. Beta add-ons are never switched on here.
+    recorded = [n for n in T.read_state(ws).get("addons", []) if n in all_addons]
+    for n in recorded:
+        why.setdefault(n, "on in .doe.json")
+    beta = {n for n in all_addons if T.addon(n).get("beta")}
+    on = T.with_requires([n for n in why if n in all_addons and (n not in beta or n in recorded)])
 
     keep = dict(core)
     for n in on:
