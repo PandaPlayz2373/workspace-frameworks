@@ -139,7 +139,9 @@ def _normalise(rel: str, data: bytes) -> list[bytes]:
                 variants += [v[: -len(block)], v[: -len(block)] + b"\n"]
     if rel == ".vscode/settings.json":
         # bootstrap.py spliced the workspace's absolute marker path in here.
-        variants += [re.sub(rb'"rm -f [^"]*\.open-claude-on-first-launch"', b'"rm -f __MARKER_PATH__"', v)
+        # Every absolute copy of the marker path, Mac or Windows (bootstrap's
+        # str.replace also rewrote the comment that names the placeholder).
+        variants += [re.sub(rb'(?<=[\s"])(?:[A-Za-z]:\\\\|/)[^\s"]*?\.open-claude-on-first-launch', b'__MARKER_PATH__', v)
                      for v in list(variants)]
     return variants
 
