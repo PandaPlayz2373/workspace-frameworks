@@ -64,7 +64,42 @@ try {
         foreach ($m in $frameworks[$fw]) {
             if (-not (Test-Path (Join-Path $root $m))) { $all = $false; break }
         }
-        if ($all) { exit 0 }
+        if ($all) {
+            if ($fw -eq 'doe') {
+                # DOE briefing, same as hooks/framework-guard.py on the mini: the
+                # live CONTEXT.md sections plus execution/INDEX.md, capped. Read-only
+                # here; the mini's hook also trims and re-indexes.
+                $parts = @("DOE workspace: $name. From CONTEXT.md (update it when you finish a chunk of work):")
+                $ctx = Join-Path $root 'CONTEXT.md'
+                if (Test-Path $ctx) {
+                    $text = Get-Content $ctx -Raw -Encoding UTF8
+                    $caps = [ordered]@{ 'where we are' = 1300; 'next steps' = 900; 'where things live' = 800 }
+                    $secs = @{}
+                    foreach ($m in [regex]::Matches($text, '(?ms)^## ([^\r\n]+)\r?\n(.*?)(?=^## |\z)')) {
+                        $secs[$m.Groups[1].Value.Trim().ToLower()] = $m.Groups[2].Value.Trim()
+                    }
+                    foreach ($k in $caps.Keys) {
+                        $hit = $secs.Keys | Where-Object { $_.StartsWith($k) } | Select-Object -First 1
+                        if ($hit) {
+                            $body = $secs[$hit]
+                            if ($body.Length -gt $caps[$k]) { $body = $body.Substring(0, $caps[$k]) + "`n... (more in CONTEXT.md)" }
+                            $parts += "## $((Get-Culture).TextInfo.ToTitleCase($k))`n$body"
+                        }
+                    }
+                    if ((Get-Item $ctx).Length -gt 4096) { $parts += "CONTEXT.md is over the 4 KB cap; run: python execution/context_check.py --fix" }
+                }
+                $idx = Join-Path $root 'execution\INDEX.md'
+                if (Test-Path $idx) {
+                    $lines = (Get-Content $idx -Encoding UTF8 | Where-Object { $_ -match '^(- |## )' }) -join "`n"
+                    if ($lines.Length -gt 1500) { $lines = $lines.Substring(0, 1500) + "`n... (more in execution/INDEX.md)" }
+                    $parts += "## execution/INDEX.md (check here before writing a script)`n$lines"
+                }
+                $out = $parts -join "`n`n"
+                if ($out.Length -gt 3800) { $out = $out.Substring(0, 3800) }
+                Write-Output $out
+            }
+            exit 0
+        }
     }
 
     $established = @(

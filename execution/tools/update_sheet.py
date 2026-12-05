@@ -1,4 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S /opt/homebrew/bin/uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "google-api-python-client>=2.120",
+#   "google-auth>=2.28",
+#   "google-auth-oauthlib>=1.2",
+#   "google-auth-httplib2>=0.2",
+# ]
+# ///
 """Write or append rows in a Google Sheet. Prints JSON on stdout.
 
     # overwrite a range

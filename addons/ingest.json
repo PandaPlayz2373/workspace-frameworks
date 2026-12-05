@@ -1,0 +1,8 @@
+{
+  "name": "ingest",
+  "description": "Convert an old folder into a directive + webhook proposal (propose-only).",
+  "requires": ["runner"],
+  "files": ["execution/tools/preflight_topic.py", "execution/tools/scan_topic.py", "execution/tools/stage_proposal.py", "execution/tools/apply_ingest.py", "docs/ingest.md"],
+  "env": {},
+  "next": "read docs/ingest.md, then snapshot_topic.py --path <dir> and --verify"
+}

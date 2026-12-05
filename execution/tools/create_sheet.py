@@ -1,4 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S /opt/homebrew/bin/uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "google-api-python-client>=2.120",
+#   "google-auth>=2.28",
+#   "google-auth-oauthlib>=1.2",
+#   "google-auth-httplib2>=0.2",
+# ]
+# ///
 """Create a Google Sheet and print its id and URL as JSON.
 
 Exists because a weekly deliverable should not need a human to pre-create the

@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """Audit the auth setup and prove a keyless spawn works.
 
     python execution/preflight.py            # static checks only
@@ -251,7 +255,7 @@ def check_cli_present() -> None:
 def check_layout() -> None:
     missing = [
         str(p.relative_to(config.ROOT))
-        for p in (config.DIRECTIVES_DIR, config.EXECUTION_DIR, config.WEBHOOKS_FILE)
+        for p in (config.DIRECTIVES_DIR, config.EXECUTION_DIR)
         if not p.exists()
     ]
     check("repo layout", FAIL if missing else PASS, f"missing {missing}" if missing else "")

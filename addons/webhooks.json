@@ -1,0 +1,9 @@
+{
+  "name": "webhooks",
+  "description": "Local webhook receiver behind the Tailscale funnel. Off unless something external must trigger a run.",
+  "requires": ["runner"],
+  "platform": "darwin",
+  "files": ["execution/local_webhook.py", "execution/install_agent.py", "execution/webhooks.json", "docs/webhooks.md"],
+  "env": {"WEBHOOK_TOKEN": "@token", "WEBHOOK_PORT": "@port", "ALLOW_BILLED_API": "0", "SLACK_WEBHOOK_URL": ""},
+  "next": "python3 execution/install_agent.py   (docs/webhooks.md)"
+}

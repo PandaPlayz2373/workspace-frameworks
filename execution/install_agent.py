@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """Install the webhook receiver as a launchd **LaunchAgent**.
 
 A LaunchAgent runs in the logged-in (Aqua) session, which is the only way the
@@ -58,6 +62,14 @@ def venv_python() -> Path:
     return candidate if candidate.exists() else Path(sys.executable)
 
 
+def launcher(script: Path) -> list[str]:
+    """How launchd starts a script: uv by absolute path (DOE 2), or the venv a
+    pre-DOE 2 workspace still has, so reinstalling there changes nothing."""
+    if (config.ROOT / ".venv" / "bin" / "python").exists():
+        return [str(venv_python()), str(script)]
+    return [config.UV, "run", "--quiet", "--script", str(script)]
+
+
 def service_path() -> str:
     """PATH for the agent. launchd hands a process a minimal PATH, and `claude`
     usually lives in ~/.local/bin — the single most common reason a LaunchAgent
@@ -97,8 +109,7 @@ def build_plist(port: int) -> dict:
     return {
         "Label": LABEL,
         "ProgramArguments": [
-            str(venv_python()),
-            str(config.EXECUTION_DIR / "local_webhook.py"),
+            *launcher(config.EXECUTION_DIR / "local_webhook.py"),
             "--port",
             str(port),
         ],

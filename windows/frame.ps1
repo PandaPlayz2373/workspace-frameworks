@@ -21,6 +21,8 @@
     frame list               # every available framework
     frame "Acme Onboarding"  # new workspace in the current directory
     frame update             # refresh the registry and the installed files
+    frame addon add google   # add-ons: list | add <name> | remove <name>
+    frame upgrade            # upgrade this DOE workspace to the current template (dry run; add -Apply)
     frame syntax off         # the machine-wide Plain English reply style: status|on|off
 #>
 [CmdletBinding()]
@@ -28,7 +30,8 @@ param(
     [Parameter(Position = 0)][string]$Name,
     [Parameter(Position = 1)][string]$Arg,
     [Parameter(Position = 2)][string]$Arg2,
-    [string]$Dest = (Get-Location).Path
+    [string]$Dest = (Get-Location).Path,
+    [switch]$Apply
 )
 
 $ErrorActionPreference = 'Stop'
@@ -153,6 +156,9 @@ frame — apply a workspace framework, or create a new workspace
   frame list                every available framework
   frame "Acme Onboarding"   create a NEW workspace folder here
   frame update              refresh the registry and the installed files
+  frame addon list|add|remove <name>
+                            DOE add-ons: schedule, webhooks, google, meta, ingest
+  frame upgrade [-Apply]    upgrade this DOE workspace (dry run unless -Apply)
   frame syntax [status|on|off|thinking summary|full]
                             the machine-wide Plain English reply style (not a framework)
   frame help                this message
@@ -245,6 +251,20 @@ Registry: $TemplateDir
         $tail  = if ($save) { ' - takes effect on the next new chat' } else { '' }
         Write-Host "Syntax: $state | thinking: $think$tail"
         exit 0
+    }
+    'addon' {
+        Sync-Template
+        $verb = if ($Arg) { $Arg.ToLower() } else { 'list' }
+        $pyArgs = @((Join-Path $TemplateDir 'execution\addon.py'), $verb)
+        if ($Arg2) { $pyArgs += $Arg2.ToLower() }
+        $pyArgs += @('--path', (Get-Location).Path)
+        exit (Invoke-Python $pyArgs)
+    }
+    'upgrade' {
+        Sync-Template
+        $pyArgs = @((Join-Path $TemplateDir 'execution\upgrade.py'), '--path', (Get-Location).Path)
+        if ($Apply) { $pyArgs += '--apply' }
+        exit (Invoke-Python $pyArgs)
     }
     'list' {
         if ($Arg) { throw "unexpected argument '$Arg' (usage: frame list)" }

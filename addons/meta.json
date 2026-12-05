@@ -1,0 +1,8 @@
+{
+  "name": "meta",
+  "description": "Instagram Graph API: setup_meta_auth and ig_posts (stdlib).",
+  "requires": [],
+  "files": ["execution/setup_meta_auth.py", "execution/lib/meta.py", "execution/tools/ig_posts.py", "docs/meta.md"],
+  "env": {"META_APP_ID": "", "META_APP_SECRET": "", "META_ACCESS_TOKEN": "", "META_TOKEN_EXPIRES": "", "IG_USER_ID": ""},
+  "next": "python3 execution/setup_meta_auth.py --check   (docs/meta.md)"
+}

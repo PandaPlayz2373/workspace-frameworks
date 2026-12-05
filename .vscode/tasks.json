@@ -20,7 +20,7 @@
       "label": "Preflight (--probe)",
       "detail": "Audit auth and prove a keyless spawn works",
       "type": "shell",
-      "command": ".venv/bin/python execution/preflight.py --probe",
+      "command": "python3 execution/preflight.py --probe",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -35,7 +35,7 @@
       "label": "Receiver: install / restart",
       "detail": "Install or restart the LaunchAgent (needed after any Python change)",
       "type": "shell",
-      "command": ".venv/bin/python execution/install_agent.py",
+      "command": "python3 execution/install_agent.py",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -50,7 +50,7 @@
       "label": "Receiver: status",
       "detail": "Is the webhook receiver running, and on which port",
       "type": "shell",
-      "command": ".venv/bin/python execution/install_agent.py --status",
+      "command": "python3 execution/install_agent.py --status",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -65,7 +65,7 @@
       "label": "Google auth: check",
       "detail": "Token status, granted scopes, and whether the APIs are enabled",
       "type": "shell",
-      "command": ".venv/bin/python execution/setup_google_auth.py --check",
+      "command": "/opt/homebrew/bin/uv run execution/setup_google_auth.py --check",
       "options": {
         "cwd": "${workspaceFolder}"
       },

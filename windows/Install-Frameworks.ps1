@@ -125,8 +125,10 @@ A SessionStart hook notices when a folder has no framework and says so. It never
 creates anything. Offer the one that fits; if the user declines, drop a
 ``.no-doe`` file to silence that folder for good.
 
-**This machine is not the mini.** Webhook receivers are launchd and stay there.
-Everything else works here.
+**This machine is not the mini.** The schedule and webhooks add-ons are launchd
+and stay there. Everything else works here. DOE add-ons: ``frame addon list``;
+upgrade a workspace to the current template: ``frame upgrade`` (dry run), then
+``frame upgrade -Apply``. Scripts with a PEP 723 header run with ``uv run``.
 "@
 if ((Test-Path $claudeMd) -and -not $Force) {
     $existing = Get-Content $claudeMd -Raw
@@ -230,6 +232,16 @@ if (Test-Path $styleSrc) {
 }
 else {
     Write-Host "  registry has no syntax\ yet; skipping Syntax" -ForegroundColor Yellow
+}
+
+# uv runs DOE scripts that declare packages in a PEP 723 header. Core scripts
+# need only Python, so this checks and says how, rather than installing.
+if (Get-Command uv -ErrorAction SilentlyContinue) {
+    Write-Host "  uv found (for scripts with a PEP 723 header)"
+}
+else {
+    Write-Host "  uv not found. Core DOE scripts work without it; scripts that need packages" -ForegroundColor Yellow
+    Write-Host "  run with uv. Install it with:  winget install astral-sh.uv" -ForegroundColor Yellow
 }
 
 Write-Host ""

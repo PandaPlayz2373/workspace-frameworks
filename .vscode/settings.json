@@ -13,7 +13,7 @@
   // later opens (the extension declares onWebviewPanel:claudeVSCodePanel). An
   // unconditional rule would therefore stack a second, empty tab every time.
   //
-  // bootstrap.py drops the marker file; the second rule clears it, so this
+  // new_workspace.py / init_here.py drop the marker file; the second rule clears it, so this
   // fires once and then gets out of the way. If the marker is ever left behind,
   // the worst case is the old behaviour of opening a tab each launch.
   // One rule, two commands in order: close whatever VS Code opened on startup
@@ -24,7 +24,7 @@
   //
   // The cleanup path is absolute because the extension runs shell commands with
   // exec() and no cwd, so a relative path resolves somewhere else entirely.
-  // bootstrap.py rewrites __MARKER_PATH__ with this workspace's real path.
+  // new_workspace.py / init_here.py rewrite __MARKER_PATH__ with this workspace's real path.
   "auto-run-command.rules": [
     {
       "condition": "hasFile: .vscode/.open-claude-on-first-launch",
@@ -42,8 +42,7 @@
     }
   ],
 
-  // The venv is thousands of files. Keep it visible in the Explorer, but out of
-  // search results and the file watcher, which otherwise get slow and noisy.
+  // A pre-DOE 2 venv is thousands of files; keep it out of search and the watcher.
   "search.exclude": {
     "**/.venv": true,
     "**/__pycache__": true,
@@ -55,7 +54,5 @@
   },
   "files.exclude": {
     "**/__pycache__": true
-  },
-
-  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python"
+  }
 }

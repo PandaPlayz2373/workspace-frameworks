@@ -1,0 +1,18 @@
+
+
+
+<!-- rolling-context-rule (backfilled) -->
+## Rolling context — read it FIRST, update it after (every agent, every session)
+
+`CONTEXT.md` in this workspace is the **shared, agent-agnostic memory**. Because AGENTS.md and GEMINI.md
+are the same file as this one, the rule is one rule for Claude, Codex and Antigravity/Gemini alike:
+
+1. **On start, READ `CONTEXT.md` before anything else** — before exploring the folder or re-reading old
+   work. It tells you where the project stands, what's in progress, and the next step, so you pick up
+   where the last agent (or your last session) left off instead of re-deriving it.
+2. **When you finish a chunk of work — or before you hand off, switch tools, or run low on usage —
+   UPDATE `CONTEXT.md`:** refresh *Where we are* and *Next steps*, and stamp *Last updated* with your
+   agent name + today's date. Keep it short (current state, not a log); if nothing changed, leave it.
+
+This is the mechanism that lets you switch between Claude, Codex and Antigravity mid-project without
+losing the thread. Treat it as load-bearing, not optional.

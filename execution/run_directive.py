@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """Run a directive by shelling out to the Claude CLI.
 
 This is the only sanctioned way to invoke a model in this repo. It never
 imports the Anthropic SDK — doing so would bill the paid API (CLAUDE.md rule 1).
 
-    python execution/run_directive.py <slug> [--payload '{"k": "v"}'] [--tools send_email,read_sheet]
-    python execution/run_directive.py <slug> --dry-run
+    python3 execution/run_directive.py <slug> [--payload '{"k": "v"}'] [--tools drive_search,gmail_draft]
+    python3 execution/run_directive.py <slug> --dry-run
+
+A Python tool is offered only when its script is in this workspace, so a grant
+naming a tool from an add-on that is off fails up front, saying which add-on.
 
 Exit codes: 0 ok, 1 run failed, 2 bad usage / missing directive.
 """
@@ -22,6 +29,10 @@ from pathlib import Path
 import config
 from lib.childenv import assert_keyless, build_child_env
 
+# Scripts with a PEP 723 header (the google add-on) run through uv; stdlib ones
+# through the interpreter. Both absolute, because launchd has no useful PATH.
+UV_RUN = f"{config.UV} run"
+
 # Tool names a directive may be granted.
 #
 # `allow` is the real enforcement: a non-interactive `claude -p` cannot answer a
@@ -34,28 +45,33 @@ from lib.childenv import assert_keyless, build_child_env
 TOOLS = {
     # --- Python tools (Layer 3 proper: deterministic, testable) --------------
     "send_email": {
-        "how": f"{config.PYTHON} execution/tools/send_email.py --to <addr> --subject <s> --body <b> [--html] [--dry-run]",
-        "allow": [f"Bash({config.PYTHON} execution/tools/send_email.py:*)"],
+        "script": "tools/send_email.py", "addon": "google",
+        "how": f"{UV_RUN} execution/tools/send_email.py --to <addr> --subject <s> --body <b> [--html] [--dry-run]",
+        "allow": [f"Bash({UV_RUN} execution/tools/send_email.py:*)"],
         "needs": "google_oauth",
     },
     "read_sheet": {
-        "how": f"{config.PYTHON} execution/tools/read_sheet.py --sheet-id <id> --range <A1:Z> [--header]",
-        "allow": [f"Bash({config.PYTHON} execution/tools/read_sheet.py:*)"],
+        "script": "tools/read_sheet.py", "addon": "google",
+        "how": f"{UV_RUN} execution/tools/read_sheet.py --sheet-id <id> --range <A1:Z> [--header]",
+        "allow": [f"Bash({UV_RUN} execution/tools/read_sheet.py:*)"],
         "needs": "google_oauth",
     },
     "update_sheet": {
-        "how": f"{config.PYTHON} execution/tools/update_sheet.py --sheet-id <id> --range <A1:Z> --values-json <json> [--append]",
-        "allow": [f"Bash({config.PYTHON} execution/tools/update_sheet.py:*)"],
+        "script": "tools/update_sheet.py", "addon": "google",
+        "how": f"{UV_RUN} execution/tools/update_sheet.py --sheet-id <id> --range <A1:Z> --values-json <json> [--append]",
+        "allow": [f"Bash({UV_RUN} execution/tools/update_sheet.py:*)"],
         "needs": "google_oauth",
     },
     "create_sheet": {
-        "how": f"{config.PYTHON} execution/tools/create_sheet.py --title <title> [--tab <name>] [--headers-json <json>] [--if-missing]",
-        "allow": [f"Bash({config.PYTHON} execution/tools/create_sheet.py:*)"],
+        "script": "tools/create_sheet.py", "addon": "google",
+        "how": f"{UV_RUN} execution/tools/create_sheet.py --title <title> [--tab <name>] [--headers-json <json>] [--if-missing]",
+        "allow": [f"Bash({UV_RUN} execution/tools/create_sheet.py:*)"],
         "needs": "google_oauth",
     },
     # --- Topic ingest (local disk only; no Google auth, no network) ----------
     # Ordered the way a run must use them: back up, ask permission, then look.
     "snapshot_topic": {
+        "script": "tools/snapshot_topic.py", "addon": "core",
         "how": (
             f"{config.PYTHON} execution/tools/snapshot_topic.py --path <dir> "
             "| --verify <snapshot> | --list. APFS clone plus a hash manifest. "
@@ -65,6 +81,7 @@ TOOLS = {
         "needs": None,
     },
     "preflight_topic": {
+        "script": "tools/preflight_topic.py", "addon": "ingest",
         "how": (
             f"{config.PYTHON} execution/tools/preflight_topic.py --path <dir> "
             "[--json]. Decides whether a folder is safe to convert; exit 1 means "
@@ -74,6 +91,7 @@ TOOLS = {
         "needs": None,
     },
     "scan_topic": {
+        "script": "tools/scan_topic.py", "addon": "ingest",
         "how": (
             f"{config.PYTHON} execution/tools/scan_topic.py --path <dir> "
             "[--max-files N]. Read-only, credential-scrubbed inventory written to "
@@ -83,6 +101,7 @@ TOOLS = {
         "needs": None,
     },
     "stage_proposal": {
+        "script": "tools/stage_proposal.py", "addon": "ingest",
         "how": (
             f"{config.PYTHON} execution/tools/stage_proposal.py --topic <name> "
             "--part proposal|directive <<'EOF' ... EOF, or --part webhook --slug "
@@ -117,6 +136,7 @@ TOOLS = {
         "needs": None,
     },
     "ig_posts": {
+        "script": "tools/ig_posts.py", "addon": "meta",
         "how": f"{config.PYTHON} execution/tools/ig_posts.py [--since <ISO>] [--until <ISO>] [--limit N] [--no-insights]",
         "allow": [f"Bash({config.PYTHON} execution/tools/ig_posts.py:*)"],
         "needs": "meta_auth",
@@ -160,11 +180,23 @@ def directive_path(slug: str) -> Path:
     return path
 
 
+def installed(tool: str) -> bool:
+    """Connector tools always exist; a Python tool exists if its script does."""
+    script = TOOLS[tool].get("script")
+    return script is None or (config.EXECUTION_DIR / script).exists()
+
+
 def validate_tools(tools: list[str]) -> list[str]:
     """Reject anything not in the grant list. Returns the tools unchanged."""
     unknown = [t for t in tools if t not in TOOLS]
     if unknown:
-        raise ValueError(f"unknown tools: {unknown}. Available: {sorted(TOOLS)}")
+        raise ValueError(f"unknown tools: {unknown}. Available: {sorted(t for t in TOOLS if installed(t))}")
+    missing = [t for t in tools if not installed(t)]
+    if missing:
+        addons = sorted({TOOLS[t]["addon"] for t in missing})
+        raise ValueError(
+            f"{missing} belong to the {', '.join(addons)} add-on, which is off in this workspace. "
+            f"Turn it on: python3 /Users/tfs/directive-runner/execution/addon.py add {addons[0]}")
     return tools
 
 
@@ -273,7 +305,9 @@ def run(
     # whose permissions.allow is silently ignored until the workspace has been
     # trusted through an interactive session — a dependency a headless service
     # should not have.
-    cmd = [config.CLAUDE, "-p", prompt]
+    # Default output style: a run's text is read by a script or posted, so the
+    # chat style (short replies, closing line) must not apply to it.
+    cmd = [config.CLAUDE, "-p", prompt, "--settings", '{"outputStyle":"default"}']
     if allowed := allowlist_for(tools):
         cmd += ["--allowedTools", ",".join(allowed)]
 

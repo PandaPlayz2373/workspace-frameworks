@@ -33,19 +33,17 @@ TEMPLATE = Path(__file__).resolve().parent.parent
 FRAMEWORKS_DIR = TEMPLATE / "frameworks"
 
 # DOE is the repo root itself rather than an entry under frameworks/, because
-# five existing clones and new_workspace.py depend on that layout. It is
-# described here in the same shape a framework.json produces, so init() has one
-# code path rather than a special case.
+# existing clones and new_workspace.py depend on that layout. Its file list is
+# addons/core.json (DOE 2: slim core, everything else an add-on), applied by
+# lib/doe_template.apply_core so init_here, new_workspace and the upgrader agree.
 DOE = {
     "name": "doe",
     "title": "DOE — Directives / Orchestration / Execution",
     "description": "Automation and ops. Markdown SOPs, a model that routes, deterministic Python.",
     "source": TEMPLATE,
     "dirs": ("directives", "execution"),
-    "files": ("CLAUDE.md", "AGENTS.md", "GEMINI.md", "CONTEXT.md", "requirements.txt", ".env.example"),
-    "optional_dirs": (".vscode",),
     "markers": ("directives", "execution/config.py"),
-    "bootstrap": True,
+    "core": True,
 }
 
 # Never copied: per-workspace state, secrets, the template's own history, or a
@@ -82,7 +80,6 @@ def available() -> list[dict]:
                 if p.is_file() and p.name not in NEVER
             ))
             spec.setdefault("markers", spec["dirs"])
-            spec.setdefault("bootstrap", False)
             out.append(spec)
     return out
 
@@ -141,7 +138,7 @@ def merge_gitignore(root: Path) -> int:
     return 1
 
 
-def init(root: Path, spec: dict, run_bootstrap: bool) -> int:
+def init(root: Path, spec: dict, run_bootstrap: bool = False) -> int:
     root = root.expanduser().resolve()
     source = spec["source"]
     name = spec["name"]
@@ -170,6 +167,20 @@ def init(root: Path, spec: dict, run_bootstrap: bool) -> int:
         return 1
 
     print(f"\n\033[1m==>\033[0m Applying {name} to {root}")
+    if spec.get("core"):
+        sys.path.insert(0, str(TEMPLATE / "execution"))
+        from lib import doe_template  # noqa: PLC0415
+        rows = doe_template.apply_core(root)
+        added = sum(1 for a, _ in rows if a == "add")
+        kept = [p for a, p in rows if a == "edited"]
+        touched = merge_gitignore(root)
+        print(f"  {added} file(s) added, {touched} modified, 0 deleted")
+        if kept:
+            print(f"  left your own {', '.join(kept)} untouched"
+                  + ("; DOE's rules are in DOE.md" if "CLAUDE.md" in kept else ""))
+        print("\nNo venv, nothing to install. Add-ons when you need them:\n"
+              f"  python3 {TEMPLATE / 'execution' / 'addon.py'} list")
+        return 0
     written = 0
     for layer in spec["dirs"]:
         written += copy_tree(source / layer, root / layer)
@@ -204,25 +215,10 @@ def init(root: Path, spec: dict, run_bootstrap: bool) -> int:
               f"        {name}'s instructions are in {name.upper()}.md — read them, or the\n"
               f"        layers above have no rules attached to them.")
 
-    if not spec.get("bootstrap"):
-        check = spec.get("check")
-        if check:
-            print(f"\nCheck your work any time with:\n  python3 {check}")
-        return 0
-
-    if not run_bootstrap:
-        print("\nSkipped bootstrap. Run it when ready:\n  python3 execution/bootstrap.py")
-        return 0
-
-    print("\n\033[1m==>\033[0m Bootstrapping")
-    rc = subprocess.run(
-        [sys.executable, str(root / "execution" / "bootstrap.py"), "--no-google"],
-        cwd=root,
-    ).returncode
-    if rc != 0:
-        print("\n✗ bootstrap failed. The files are in place; fix the error "
-              "and rerun `python3 execution/bootstrap.py`.", file=sys.stderr)
-    return rc
+    check = spec.get("check")
+    if check:
+        print(f"\nCheck your work any time with:\n  python3 {check}")
+    return 0
 
 
 def main() -> int:
@@ -231,7 +227,7 @@ def main() -> int:
     ap.add_argument("--framework", default="doe", help="which framework to apply (default: doe)")
     ap.add_argument("--list", action="store_true", help="list available frameworks and exit")
     ap.add_argument("--no-bootstrap", action="store_true",
-                    help="copy the files but skip venv/.env setup (doe only)")
+                    help="ignored; kept so older callers keep working (DOE 2 has no bootstrap)")
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
 

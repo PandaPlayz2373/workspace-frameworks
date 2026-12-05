@@ -1,0 +1,26 @@
+{
+  "_comment": "Files every DOE workspace gets. Paths are template-relative and land at the same path in the workspace, except `copies` (workspace path -> template source) and `seed_once` (created if missing, never replaced). Template-only files (this folder, new_workspace.py, init_here.py, addon.py, upgrade.py, frameworks/, windows/, syntax/, tests/, hooks/) are never copied.",
+  "files": [
+    "CLAUDE.md",
+    "directives/README.md",
+    "docs/python.md",
+    "docs/addons.md",
+    "execution/config.py",
+    "execution/index.py",
+    "execution/context_check.py",
+    "execution/lib/__init__.py",
+    "execution/lib/childenv.py",
+    "execution/lib/topics.py",
+    "execution/tools/snapshot_topic.py",
+    "state/.gitkeep",
+    ".vscode/settings.json",
+    ".vscode/extensions.json"
+  ],
+  "copies": {
+    "AGENTS.md": "CLAUDE.md",
+    "GEMINI.md": "CLAUDE.md",
+    "CONTEXT.md": "templates/CONTEXT.md"
+  },
+  "seed_once": ["CONTEXT.md"],
+  "never_touch": ["CONTEXT.md", "CONTEXT-history.md", ".env", "credentials.json", "token.json", ".doe.json", "execution/INDEX.md", "state/schedule.json"]
+}

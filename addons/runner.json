@@ -1,0 +1,9 @@
+{
+  "name": "runner",
+  "description": "Run a directive headless with `claude -p` (run_directive.py, preflight.py). Added automatically by schedule and webhooks.",
+  "hidden": true,
+  "requires": [],
+  "files": ["execution/run_directive.py", "execution/preflight.py", "execution/lib/notify.py", "docs/runner.md"],
+  "env": {"ANTHROPIC_MODEL": "claude-opus-5", "RUN_TIMEOUT": "900"},
+  "next": "python3 execution/run_directive.py <slug> --dry-run   (docs/runner.md)"
+}

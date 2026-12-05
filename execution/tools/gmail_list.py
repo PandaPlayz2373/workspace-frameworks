@@ -1,4 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S /opt/homebrew/bin/uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "google-api-python-client>=2.120",
+#   "google-auth>=2.28",
+#   "google-auth-oauthlib>=1.2",
+#   "google-auth-httplib2>=0.2",
+# ]
+# ///
 """List recent Gmail threads as JSON. Read-only — this tool cannot send, draft, label or delete.
 
 Deliberately separate from send_email.py. That one delivers immediately with no human in the loop
@@ -24,7 +33,7 @@ from lib.google_auth import GMAIL_READ_SCOPES, can_read_gmail, gmail_service, gr
 
 REMEDY = (
     "Re-consent with a Gmail read scope: "
-    "`.venv/bin/python execution/setup_google_auth.py --remote`, open the printed link, approve, "
+    "`uv run execution/setup_google_auth.py --remote`, open the printed link, approve, "
     "then `--finish '<url>'` with the address the browser lands on. "
     "gmail.readonly is already in SCOPES."
 )

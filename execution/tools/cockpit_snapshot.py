@@ -38,7 +38,7 @@ def run_tool(args: list[str], timeout: int = 90) -> dict:
     """Run one Layer 3 tool and parse its JSON. Never raises -- returns an error envelope."""
     try:
         proc = subprocess.run(
-            [config.PYTHON, *args],
+            [config.UV, "run", "--quiet", *args],
             capture_output=True,
             text=True,
             timeout=timeout,

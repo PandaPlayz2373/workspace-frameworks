@@ -1,0 +1,9 @@
+{
+  "name": "google",
+  "description": "Drive, Gmail and Sheets tools plus setup_google_auth (uv-run scripts with the Google libraries).",
+  "requires": [],
+  "files": ["execution/setup_google_auth.py", "execution/lib/google_auth.py", "execution/tools/send_email.py", "execution/tools/read_sheet.py", "execution/tools/update_sheet.py", "execution/tools/create_sheet.py", "execution/tools/gmail_list.py", ".claude/settings.json", "docs/google.md"],
+  "env": {"EMAIL_FROM": "", "EMAIL_TO": ""},
+  "post_add": "google_oauth",
+  "next": "uv run execution/setup_google_auth.py --check   (docs/google.md)"
+}

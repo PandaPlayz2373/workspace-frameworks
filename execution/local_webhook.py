@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """Webhook receiver — the only receiver.
 
 Runs on this Mac as the logged-in user, so ``claude -p`` can reach the Keychain

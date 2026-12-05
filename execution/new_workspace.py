@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Spin up a new workspace from this one.
+"""Create a new DOE workspace from this template.
 
     python3 execution/new_workspace.py acme-onboarding
     python3 execution/new_workspace.py "Acme Onboarding" --open
-    python3 execution/new_workspace.py client-x --dest ~/projects --no-google
+    python3 execution/new_workspace.py client-x --dest ~/somewhere --addon schedule --addon google
 
-Clones this repo into a sibling folder, points its git remote at this one as
-`template` (so it can pull template improvements and cannot accidentally push a
-project's commits back), then bootstraps it: venv, dependencies, `.env` with a
-fresh token and free port, and Google OAuth files copied across so no second
-consent is needed.
+DOE 2: copies the slim core (addons/core.json) into a new folder, runs
+`git init` and makes one commit. No venv, nothing to install, so it takes
+about a second. Add-ons come later, one command each (`execution/addon.py`).
 
-The result is independent — its own launchd label, log directory and port — so
-it can run at the same time as this one.
+The default destination is /Users/Shared/crucible/projects, where Crucible
+lists every folder for the whole team, when that exists; otherwise the folder
+next to this template. Updates come from `execution/upgrade.py`, which
+replaces only files nobody edited, rather than from `git pull`.
 
-Stdlib only, so it works before any venv exists.
+Stdlib only.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ import sys
 from pathlib import Path
 
 TEMPLATE = Path(__file__).resolve().parent.parent
+SHARED_PROJECTS = Path("/Users/Shared/crucible/projects")
+DEFAULT_DEST = SHARED_PROJECTS if SHARED_PROJECTS.is_dir() else TEMPLATE.parent
 
 
 def slugify(name: str) -> str:
@@ -93,82 +95,57 @@ def open_in_editor(dest: Path) -> None:
               f"open it manually: {dest}")
 
 
-def create(name: str, dest_dir: Path, use_google: bool, open_editor: bool) -> int:
+def create(name: str, dest_dir: Path, addons: list[str], open_editor: bool) -> int:
     slug = slugify(name)
     if not slug:
         print(f"'{name}' has no usable characters for a folder name.", file=sys.stderr)
         return 1
     if slug != name:
         print(f"  using folder name: {slug}")
-
-    dest = (dest_dir.expanduser().resolve() / slug)
+    dest = dest_dir.expanduser().resolve() / slug
     if dest.exists():
         print(f"✗ {dest} already exists. Pick another name.", file=sys.stderr)
         return 1
-    if not shutil.which("git"):
-        print("✗ git is required.", file=sys.stderr)
-        return 1
+    sys.path.insert(0, str(TEMPLATE / "execution"))
+    from lib import doe_template  # noqa: PLC0415
 
     print(f"\n\033[1m==>\033[0m Creating {dest}")
     warn_if_dirty()
-
-    proc = subprocess.run(
-        ["git", "clone", "--quiet", str(TEMPLATE), str(dest)],
-        capture_output=True, text=True,
-        encoding="utf-8", errors="replace",
-    )
-    if proc.returncode != 0:
-        print(f"✗ clone failed: {proc.stderr.strip()}", file=sys.stderr)
-        return 1
-    print(f"  cloned from {TEMPLATE.name}")
-
-    # Rename the remote: `origin` pointing at the template invites pushing a
-    # project's commits back into it. `template` reads as what it is, and
-    # `git pull template main` still brings improvements across.
-    #
-    # The return code is checked, not discarded. It was harmless while the
-    # template was a local path — nobody pushes to one — but once the template
-    # is a shared GitHub repo, a silent failure leaves `origin` pointing at it
-    # and this workspace's first `git push` lands in the template.
-    rename = git("remote", "rename", "origin", "template", cwd=dest)
-    if rename.returncode != 0:
-        print(f"✗ could not rename the git remote: {rename.stderr.strip()}\n"
-              f"  Leaving it would let `git push` from {slug} write to the template.\n"
-              f"  Fix it by hand before using this workspace:\n"
-              f"    git -C {dest} remote rename origin template", file=sys.stderr)
-        return 1
-    print("  git remote 'origin' renamed to 'template' (no accidental pushes)")
-
-    print(f"\n\033[1m==>\033[0m Bootstrapping")
-    cmd = [sys.executable, str(dest / "execution" / "bootstrap.py")]
-    cmd += ["--no-google"] if not use_google else ["--from", str(TEMPLATE)]
-    rc = subprocess.run(cmd, cwd=dest).returncode
-    if rc != 0:
-        print(f"\n✗ bootstrap failed in {dest}", file=sys.stderr)
-        return rc
-
+    dest.mkdir(parents=True)
+    rows = doe_template.apply_core(dest)
+    print(f"  {sum(1 for a, _ in rows if a == 'add')} core files")
+    for addon in addons:
+        rc = subprocess.run([sys.executable, str(TEMPLATE / "execution" / "addon.py"), "add", addon,
+                             "--path", str(dest)]).returncode
+        if rc != 0:
+            return rc
+    if shutil.which("git"):
+        git("init", "-q", cwd=dest)
+        git("add", "-A", cwd=dest)
+        sha = doe_template.head_sha()[:12]
+        # A machine with no git identity still gets its first commit.
+        ident = [] if git("config", "user.name", cwd=dest).stdout.strip() else [
+            "-c", "user.name=DOE", "-c", "user.email=doe@localhost"]
+        r = git(*ident, "commit", "-q", "-m", f"New DOE workspace (template {sha})", cwd=dest)
+        print("  git repo initialised, first commit made" if r.returncode == 0 else
+              f"  note: git commit failed ({r.stderr.strip()}); files are in place")
     if open_editor:
         open_in_editor(dest)
-
     print(f"\n{'=' * 60}\n{slug} is ready at:\n  {dest}\n")
-    print("The new window opens with Explorer on the left, the Welcome tab closed,")
-    print("and Claude as a tab in the middle — about 5s after it appears.\n")
-    print("\033[1mIf VS Code asks whether you trust the folder, say yes.\033[0m Both the Claude")
-    print("and auto-run extensions declare untrustedWorkspaces: false, so nothing")
-    print("primes until you do. Tick \"trust the parent folder\" and every future")
-    print("workspace created here is trusted automatically.")
-    print("If priming does not happen, Claude is still \033[1mCmd+Shift+Esc\033[0m away.\n")
-    print(f"To pull later template improvements:  git -C {dest} pull template main")
+    print("Put the mission in a directive (directives/<slug>.md), not in CLAUDE.md.")
+    print(f"Add-ons when needed:  python3 {TEMPLATE / 'execution' / 'addon.py'} list --path {dest}")
     return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("name", help="workspace name (spaces are fine, they become dashes)")
-    ap.add_argument("--dest", default=str(TEMPLATE.parent),
-                    help=f"where to create it (default: {TEMPLATE.parent})")
+    ap.add_argument("--dest", default=str(DEFAULT_DEST),
+                    help=f"where to create it (default: {DEFAULT_DEST})")
+    ap.add_argument("--addon", action="append", default=[],
+                    help="add-on to switch on at creation (repeatable): schedule, webhooks, google, meta, ingest")
     ap.add_argument("--no-google", action="store_true",
-                    help="do not copy Google OAuth files from this workspace")
+                    help="ignored; Google is an add-on now (--addon google)")
     ap.add_argument("--open", dest="open_editor", action="store_true",
                     help="open the new workspace in VS Code")
     args = ap.parse_args()
@@ -178,7 +155,7 @@ def main() -> int:
     # ours and make the transcript read out of order.
     sys.stdout.reconfigure(line_buffering=True)
 
-    return create(args.name, Path(args.dest), not args.no_google, args.open_editor)
+    return create(args.name, Path(args.dest), args.addon, args.open_editor)
 
 
 if __name__ == "__main__":

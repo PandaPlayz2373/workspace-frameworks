@@ -1,0 +1,9 @@
+{
+  "name": "schedule",
+  "description": "Run a directive on a timer (launchd, Mac mini). The automation actually in use.",
+  "requires": ["runner"],
+  "platform": "darwin",
+  "files": ["execution/schedule.py", "docs/schedule.md"],
+  "env": {"DISCORD_WEBHOOK_URL": ""},
+  "next": "python3 execution/schedule.py add <slug> --at 09:00 --notify   (docs/schedule.md)"
+}

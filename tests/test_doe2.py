@@ -1,0 +1,274 @@
+"""DOE 2 tests: one per fix, plus the template machinery they rely on.
+
+    python3 -m unittest discover -s tests -v
+
+Each test builds throwaway workspaces in a temp folder. The upgrade test takes
+a real (small) snapshot in ~/.topic-snapshots and deletes it afterwards.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+TEMPLATE = Path(__file__).resolve().parent.parent
+EXEC = TEMPLATE / "execution"
+HOOK = TEMPLATE / "hooks" / "framework-guard.py"
+PY = sys.executable
+sys.path.insert(0, str(EXEC))
+
+
+def run(*args, cwd=None, stdin=None):
+    return subprocess.run([str(a) for a in args], cwd=cwd, input=stdin, capture_output=True, text=True)
+
+
+def new_ws(parent: Path, name: str = "ws") -> Path:
+    r = run(PY, EXEC / "new_workspace.py", name, "--dest", parent)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return parent / name
+
+
+def hook(cwd: Path) -> tuple[str, float]:
+    t = time.perf_counter()
+    r = run("python3", HOOK, stdin=json.dumps({"cwd": str(cwd)}))
+    return r.stdout, (time.perf_counter() - t) * 1000
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="doe2-test-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class TestNewWorkspace(Base):
+    def test_slim_core(self):
+        t = time.perf_counter()
+        ws = new_ws(self.tmp)
+        elapsed = time.perf_counter() - t
+        self.assertLess(elapsed, 5, "creation should take seconds, not a pip install")
+        self.assertFalse((ws / ".venv").exists())
+        self.assertLess(len((ws / "CLAUDE.md").read_text()), 5000)
+        for twin in ("AGENTS.md", "GEMINI.md"):
+            self.assertFalse((ws / twin).is_symlink())
+            self.assertEqual((ws / twin).read_text(), (ws / "CLAUDE.md").read_text())
+        for gone in ("execution/bootstrap.py", "requirements.txt", "execution/new_workspace.py",
+                     "execution/upgrade.py", "directives/daily_digest.md", "frameworks", "windows"):
+            self.assertFalse((ws / gone).exists(), gone)
+        self.assertTrue((ws / "execution" / "INDEX.md").exists())
+        self.assertIn("## Where things live", (ws / "CONTEXT.md").read_text())
+        self.assertEqual(run("git", "rev-list", "--count", "HEAD", cwd=ws).stdout.strip(), "1")
+        # Every core script runs on plain python3 (stdlib only).
+        for script in ("index.py", "context_check.py"):
+            self.assertEqual(run("python3", ws / "execution" / script, "--help").returncode, 0)
+        self.assertEqual(run("python3", "-c", "import config", cwd=ws / "execution").returncode, 0)
+
+
+class TestIndex(Base):
+    def test_index_regenerates(self):
+        ws = new_ws(self.tmp)
+        import index
+        self.assertFalse(index.is_stale(ws))
+        time.sleep(0.02)
+        (ws / "execution" / "tools").mkdir(exist_ok=True)
+        (ws / "execution" / "tools" / "render_reel.py").write_text('"""Render one reel from a spec file."""\n')
+        (ws / "execution" / "nodoc.sh").write_text("#!/bin/sh\necho hi\n")
+        (ws / "directives" / "daily_report.md").write_text("# Directive: daily_report\n\nPost the daily numbers.\n")
+        self.assertTrue(index.is_stale(ws))
+        self.assertEqual(run("python3", ws / "execution" / "index.py", "--check").returncode, 1)
+        self.assertEqual(run("python3", ws / "execution" / "index.py").returncode, 0)
+        text = (ws / "execution" / "INDEX.md").read_text()
+        self.assertIn("`execution/tools/render_reel.py` — Render one reel from a spec file", text)
+        self.assertIn("`directives/daily_report.md` — Post the daily numbers", text)
+        self.assertIn("`execution/nodoc.sh` — echo hi", text.replace("(no docstring — add one)", "echo hi"))
+        self.assertEqual(run("python3", ws / "execution" / "index.py", "--check").returncode, 0)
+        self.assertFalse(index.is_stale(ws))
+
+
+class TestContextTrim(Base):
+    def test_over_4kb_moves_to_history(self):
+        ws = new_ws(self.tmp)
+        sections = {
+            "Where we are": [f"- state item {i} " + "x" * 120 for i in range(20)],
+            "Next steps": [f"{i}. step {i} " + "y" * 120 for i in range(1, 15)],
+            "Where things live": [f"- path {i}: /Users/Shared/footage/{i} " + "z" * 60 for i in range(10)],
+        }
+        body = "# Context\n\n**Last updated:** test\n\n" + "".join(
+            f"## {k}\n" + "\n".join(v) + "\n\n" for k, v in sections.items())
+        (ws / "CONTEXT.md").write_text(body)
+        self.assertGreater(len(body.encode()), 4096)
+        r = run("python3", ws / "execution" / "context_check.py")
+        self.assertEqual(r.returncode, 1, "over the cap must fail the check")
+        r = run("python3", ws / "execution" / "context_check.py", "--fix")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        after = (ws / "CONTEXT.md").read_text()
+        hist = (ws / "CONTEXT-history.md").read_text()
+        self.assertLessEqual(len(after.encode()), 4096)
+        for k, items in sections.items():
+            self.assertIn(items[0], after, f"newest item of {k} must stay")
+            for item in items:
+                self.assertTrue(item in after or item in hist, f"lost: {item[:30]}")
+        self.assertIn("path 9", after, "Where things live is trimmed last")
+        # Idempotent once under the cap.
+        r = run("python3", ws / "execution" / "context_check.py", "--fix")
+        self.assertIn("within", r.stdout)
+
+
+class TestTimeout(unittest.TestCase):
+    def test_timeout_exits_124(self):
+        self.assertTrue(shutil.which("timeout"), "timeout must be on PATH (sh setup/install-mac.sh)")
+        t = time.perf_counter()
+        r = subprocess.run(["timeout", "2", "sleep", "5"])
+        self.assertEqual(r.returncode, 124)
+        self.assertLess(time.perf_counter() - t, 4)
+        self.assertEqual(subprocess.run(["timeout", "5", "sh", "-c", "exit 3"]).returncode, 3)
+        self.assertEqual(subprocess.run(["timeout", "1", "no-such-cmd-xyz"], capture_output=True).returncode, 127)
+
+    def test_shim_matches_gnu(self):
+        shim = TEMPLATE / "setup" / "timeout"
+        self.assertEqual(subprocess.run([shim, "1", "sleep", "3"]).returncode, 124)
+        self.assertEqual(subprocess.run([shim, "-k", "1", "1", "sh", "-c", "trap '' TERM; sleep 9"]).returncode, 137)
+        self.assertEqual(subprocess.run([shim, "--preserve-status", "1", "sleep", "3"]).returncode, 143)
+
+
+class TestPep723(Base):
+    def test_uv_runs_script_with_dependency(self):
+        uv = shutil.which("uv") or "/opt/homebrew/bin/uv"
+        script = self.tmp / "needs_pkg.py"
+        script.write_text(
+            '# /// script\n# requires-python = ">=3.10"\n# dependencies = ["six"]\n# ///\n'
+            '"""Prove uv installs a declared dependency."""\nimport six\nprint("six", six.__version__)\n')
+        self.assertNotEqual(run("python3", "-c", "import six").returncode, 0,
+                            "system python must NOT have six, or this proves nothing")
+        r = run(uv, "run", "--quiet", script)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("six "))
+
+    def test_google_tool_runs_with_uv(self):
+        uv = shutil.which("uv") or "/opt/homebrew/bin/uv"
+        r = run(uv, "run", "--quiet", EXEC / "tools" / "read_sheet.py", "--help")
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
+
+
+class TestHook(Base):
+    def test_silent_outside_doe(self):
+        repo = self.tmp / "some-app"
+        repo.mkdir()
+        (repo / "package.json").write_text("{}")
+        self.assertEqual(hook(repo)[0], "", "established codebase: silent")
+        self.assertEqual(hook(Path.home())[0], "", "home: silent")
+        quiet = self.tmp / "declined"
+        quiet.mkdir()
+        (quiet / ".no-framework").write_text("")
+        self.assertEqual(hook(quiet)[0], "")
+        bare = self.tmp / "bare"
+        bare.mkdir()
+        out = hook(bare)[0]
+        self.assertNotIn("DOE workspace", out, "no DOE briefing outside a DOE workspace")
+
+    def test_briefing_in_doe_is_fast_and_capped(self):
+        ws = new_ws(self.tmp)
+        ctx = (ws / "CONTEXT.md").read_text().replace(
+            "- (What exists and works right now.)", "\n".join(f"- fact {i} " + "w" * 150 for i in range(60)))
+        (ws / "CONTEXT.md").write_text(ctx)
+        out, _ = hook(ws)
+        self.assertTrue(out.startswith("DOE workspace: ws."))
+        self.assertIn("## Where we are", out)
+        self.assertIn("execution/INDEX.md", out)
+        self.assertLessEqual(len(out), 3800)
+        self.assertLessEqual(len((ws / "CONTEXT.md").read_bytes()), 4096, "hook trims an upgraded workspace")
+        self.assertTrue((ws / "CONTEXT-history.md").exists())
+        times = [hook(ws)[1] for _ in range(9)]
+        self.assertLess(statistics.median(times), 100, f"median {statistics.median(times):.1f} ms")
+
+
+class TestAddons(Base):
+    def test_add_and_remove(self):
+        ws = new_ws(self.tmp)
+        r = run(PY, EXEC / "addon.py", "add", "schedule", "--path", ws)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for f in ("execution/schedule.py", "execution/run_directive.py", "docs/schedule.md", "docs/runner.md"):
+            self.assertTrue((ws / f).exists(), f)
+        self.assertEqual(json.loads((ws / ".doe.json").read_text())["addons"], ["runner", "schedule"])
+        self.assertIn("ANTHROPIC_MODEL=", (ws / ".env").read_text())
+        self.assertIn("execution/schedule.py", (ws / "execution" / "INDEX.md").read_text())
+        # Edit one file: removal must keep it.
+        (ws / "docs" / "schedule.md").write_text("my notes\n")
+        r = run(PY, EXEC / "addon.py", "remove", "schedule", "--path", ws)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((ws / "docs" / "schedule.md").exists())
+        self.assertFalse((ws / "execution" / "schedule.py").exists())
+        self.assertFalse((ws / "execution" / "run_directive.py").exists(), "runner goes with its last user")
+        self.assertEqual(json.loads((ws / ".doe.json").read_text())["addons"], [])
+
+    def test_remove_refuses_while_scheduled(self):
+        ws = new_ws(self.tmp)
+        run(PY, EXEC / "addon.py", "add", "schedule", "--path", ws)
+        (ws / "state" / "schedule.json").write_text(json.dumps({"jobs": {"x": {"at": ["09:00"]}}}))
+        r = run(PY, EXEC / "addon.py", "remove", "schedule", "--path", ws)
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue((ws / "execution" / "schedule.py").exists())
+
+    def test_schedule_plist_uses_uv_absolute(self):
+        ws = new_ws(self.tmp)
+        run(PY, EXEC / "addon.py", "add", "schedule", "--path", ws)
+        (ws / "directives" / "daily_briefing.md").write_text("# Directive: daily_briefing\n\nSay hi.\n")
+        r = run("python3", ws / "execution" / "schedule.py", "add", "daily_briefing", "--at", "09:00",
+                "--days", "mon-fri", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        plist = plistlib.loads(r.stdout.encode())
+        self.assertTrue(plist["ProgramArguments"][0].startswith("/"), "uv by absolute path")
+        self.assertTrue(plist["ProgramArguments"][0].endswith("/uv"))
+        self.assertEqual(len(plist["StartCalendarInterval"]), 5)
+        self.assertNotIn("ANTHROPIC_API_KEY", json.dumps(plist))
+
+
+class TestUpgrade(Base):
+    def test_upgrade_replaces_only_unedited(self):
+        old = self.tmp / "old-ws"
+        old.mkdir()
+        # A workspace exactly as DOE 1 shipped it, plus a person's edits.
+        arch = subprocess.run(["git", "archive", "doe1-final"], cwd=TEMPLATE, capture_output=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(old)], input=arch)
+        (old / "README.md").write_text("# My project\n")                       # edited template file
+        (old / "execution" / "tools" / "mine.py").write_text('"""Mine."""\n')  # own script
+        (old / "directives" / "my_job.md").write_text("# Directive: my_job\n\nMine.\n")
+        (old / "CONTEXT.md").write_text("# Context\n\n## Where we are\n- mine\n")
+        (old / ".env").write_text("SECRET=keep\n")
+        before = {p: (old / p).read_bytes() for p in
+                  ("README.md", "execution/tools/mine.py", "directives/my_job.md", "CONTEXT.md", ".env")}
+        r = run(PY, EXEC / "upgrade.py", "--path", old)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        plan = json.loads((TEMPLATE / ".tmp" / "upgrade" / "plan.json").read_text())[0]
+        acts = {f["path"]: f["action"] for f in plan["files"]}
+        self.assertEqual(acts.get("README.md"), "edited")
+        self.assertEqual(acts.get("CLAUDE.md"), "replace")
+        self.assertEqual(acts.get("directives/daily_digest.md"), "remove")
+        self.assertNotIn("execution/tools/mine.py", acts)
+        r = run(PY, EXEC / "upgrade.py", "--path", old, "--apply")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        applied = json.loads((TEMPLATE / ".tmp" / "upgrade" / "applied.json").read_text())["old-ws"]
+        try:
+            for p, data in before.items():
+                self.assertEqual((old / p).read_bytes(), data, f"{p} must be untouched")
+            self.assertLess(len((old / "CLAUDE.md").read_text()), 5000)
+            self.assertFalse((old / "directives" / "daily_digest.md").exists())
+            self.assertFalse((old / "execution" / "bootstrap.py").exists())
+            self.assertTrue((old / "execution" / "index.py").exists())
+            self.assertTrue(Path(applied["snapshot"]).exists(), "verified snapshot taken first")
+        finally:
+            shutil.rmtree(applied.get("snapshot", "/nonexistent"), ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

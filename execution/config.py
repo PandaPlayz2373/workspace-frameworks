@@ -1,5 +1,6 @@
 """Central config: paths, ``.env`` loading, and the billing-var scrub.
 
+Stdlib only, so every core script runs on plain ``python3`` with no venv.
 Importing this module has a side effect on purpose: it deletes
 ``ANTHROPIC_API_KEY`` / ``ANTHROPIC_AUTH_TOKEN`` from the running process. Any
 script in ``execution/`` should import it first, before anything that might
@@ -14,8 +15,6 @@ import shutil
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 from lib.childenv import disabled_name, scrub_process_env
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,12 +25,15 @@ ENV_FILE = ROOT / ".env"
 
 # Absolute, because directive runs inherit launchd's minimal PATH, which has no
 # bare `python` at all — telling a run to type `python foo.py` earns exit 127.
-# The layout differs by platform: venv puts the interpreter in Scripts/ on
-# Windows and bin/ everywhere else. bootstrap.py repeats this two-line check
-# rather than importing it, because it runs before the venv it creates exists.
+# DOE 2 has no per-workspace venv; a workspace that still has one (made before
+# DOE 2) keeps using it so its own scripts do not lose their packages.
 _VENV_BIN = "Scripts" if os.name == "nt" else "bin"
 _VENV_PYTHON = ROOT / ".venv" / _VENV_BIN / ("python.exe" if os.name == "nt" else "python")
 PYTHON = str(_VENV_PYTHON if _VENV_PYTHON.exists() else sys.executable)
+
+# Scripts that need packages declare them in a PEP 723 header and run with
+# `uv run`. Absolute for the same launchd reason as PYTHON.
+UV = shutil.which("uv") or "/opt/homebrew/bin/uv"
 
 # Resolved, for the same reason PYTHON is absolute. On Windows an npm-installed
 # CLI is `claude.cmd`, and CreateProcess appends only `.exe` — it does not read
@@ -47,7 +49,31 @@ WEBHOOKS_FILE = EXECUTION_DIR / "webhooks.json"
 
 TMP_DIR.mkdir(exist_ok=True)
 
-load_dotenv(ENV_FILE, override=False)
+
+def load_env_file(path: Path) -> None:
+    """Minimal .env reader: KEY=VALUE lines, optional quotes, # comments.
+
+    Never overrides a variable already set, matching python-dotenv's default.
+    """
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_env_file(ENV_FILE)
 
 # Whatever the .env or the shell just handed us, it does not survive here.
 SCRUBBED = scrub_process_env()
@@ -95,8 +121,8 @@ def workspace_slug() -> str:
 # /health, so a mismatch between the two is impossible.
 LAUNCHD_LABEL = f"com.trifactor.{workspace_slug()}"
 
-# Per-workspace, so duplicates do not fight over one socket. bootstrap.py picks
-# a free port and writes it here; 8787 is only the single-workspace default.
+# Per-workspace, so duplicates do not fight over one socket. `addon.py add
+# webhooks` picks a free port and writes it to .env; 8787 is only the single-workspace default.
 WEBHOOK_PORT = int(os.environ.get("WEBHOOK_PORT", "8787"))
 
 

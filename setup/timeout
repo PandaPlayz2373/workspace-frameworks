@@ -1,0 +1,133 @@
+#!/usr/bin/python3
+"""timeout: run a command with a time limit (GNU coreutils semantics, for macOS).
+
+    timeout [-s SIGNAL] [-k DURATION] [--preserve-status] [--foreground] DURATION COMMAND [ARG]...
+
+macOS ships no `timeout`, and in Nov-Dec chats 39 commands that used it
+silently never ran. Installed to /opt/homebrew/bin/timeout by
+setup/install-mac.sh so every account on the mini has it. System python3 only
+(3.9-compatible), no packages.
+
+Exit status: 124 if the command timed out (unless --preserve-status), 125 if
+timeout itself failed, 126 if the command cannot run, 127 if it is not found,
+137 if it had to be killed with KILL after -k, otherwise the command's status.
+DURATION is a number with an optional s/m/h/d suffix; 0 disables the limit.
+"""
+
+import os
+import signal
+import subprocess
+import sys
+
+USAGE = "Usage: timeout [-s SIGNAL] [-k DURATION] [--preserve-status] [--foreground] DURATION COMMAND [ARG]..."
+
+
+def seconds(text):
+    mult = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    unit = text[-1:] if text[-1:] in mult else "s"
+    num = text[:-1] if text[-1:] in mult else text
+    value = float(num) * mult[unit]
+    if value < 0:
+        raise ValueError(text)
+    return value
+
+
+def parse_signal(name):
+    name = name.upper()
+    if name.isdigit():
+        return int(name)
+    if not name.startswith("SIG"):
+        name = "SIG" + name
+    return int(getattr(signal, name))
+
+
+def fail(msg, code=125):
+    sys.stderr.write("timeout: %s\n%s\n" % (msg, USAGE))
+    sys.exit(code)
+
+
+def main(argv):
+    sig, kill_after, preserve, foreground = signal.SIGTERM, None, False, False
+    i = 0
+    while i < len(argv) and argv[i].startswith("-") and argv[i] != "-":
+        a = argv[i]
+        if a == "--":
+            i += 1
+            break
+        if a in ("-s", "--signal"):
+            i += 1
+            sig = parse_signal(argv[i]) if i < len(argv) else fail("missing signal")
+        elif a.startswith("--signal="):
+            sig = parse_signal(a.split("=", 1)[1])
+        elif a.startswith("-s") and len(a) > 2:
+            sig = parse_signal(a[2:])
+        elif a in ("-k", "--kill-after"):
+            i += 1
+            kill_after = seconds(argv[i]) if i < len(argv) else fail("missing duration")
+        elif a.startswith("--kill-after="):
+            kill_after = seconds(a.split("=", 1)[1])
+        elif a.startswith("-k") and len(a) > 2:
+            kill_after = seconds(a[2:])
+        elif a == "--preserve-status":
+            preserve = True
+        elif a == "--foreground":
+            foreground = True
+        elif a in ("-h", "--help"):
+            print(USAGE)
+            return 0
+        elif a == "--version":
+            print("timeout (DOE shim for macOS) 1.0")
+            return 0
+        else:
+            fail("invalid option -- '%s'" % a)
+        i += 1
+    if len(argv) - i < 2:
+        fail("missing operand")
+    try:
+        limit = seconds(argv[i])
+    except ValueError:
+        fail("invalid time interval '%s'" % argv[i])
+    cmd = argv[i + 1:]
+
+    try:
+        child = subprocess.Popen(cmd, start_new_session=not foreground)
+    except FileNotFoundError:
+        sys.stderr.write("timeout: failed to run command '%s': No such file or directory\n" % cmd[0])
+        return 127
+    except PermissionError:
+        sys.stderr.write("timeout: failed to run command '%s': Permission denied\n" % cmd[0])
+        return 126
+
+    def send(s):
+        try:
+            if foreground:
+                child.send_signal(s)
+            else:
+                os.killpg(child.pid, s)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+        signal.signal(s, lambda num, _frame: send(num))
+
+    timed_out = False
+    try:
+        rc = child.wait(timeout=limit if limit > 0 else None)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        send(sig)
+        if sig != signal.SIGKILL and not foreground:
+            send(signal.SIGCONT)
+        try:
+            rc = child.wait(timeout=kill_after)
+        except subprocess.TimeoutExpired:
+            send(signal.SIGKILL)
+            child.wait()
+            return 137
+    if timed_out and not preserve:
+        return 124
+    return 128 - rc if rc < 0 else rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
