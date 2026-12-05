@@ -57,12 +57,18 @@ def make_stubs(log: Path) -> Path:
 
 
 def clone(src: Path, dest: Path, exclude: list[str]) -> None:
+    """APFS-clone src into dest, leaving out excluded top-level entries (big media)."""
     if dest.exists():
         shutil.rmtree(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["cp", "-c", "-R", str(src), str(dest)], check=True)
-    for rel in exclude:
-        shutil.rmtree(dest / rel, ignore_errors=True)
+    dest.mkdir(parents=True)
+    for entry in sorted(src.iterdir()):
+        if entry.name in exclude:
+            continue
+        r = subprocess.run(["cp", "-c", "-R", str(entry), str(dest / entry.name)], capture_output=True, text=True)
+        # cp exits 1 when it cannot chmod a folder another account owns; the
+        # contents are copied, so only a missing destination is fatal.
+        if r.returncode != 0 and not (dest / entry.name).exists():
+            raise RuntimeError(f"clone failed for {entry}: {r.stderr.strip()[:300]}")
 
 
 def to_doe2(ws: Path, recipe: dict) -> None:
@@ -92,15 +98,27 @@ def to_doe2(ws: Path, recipe: dict) -> None:
         ctx.write_text(text)
     subprocess.run([sys.executable, str(TEMPLATE / "execution" / "index.py"), "--path", str(ws)],
                    capture_output=True)
+    # Same as upgrade.py --apply on a clean repo: the upgrade lands as one commit.
+    if p["git"] == "clean":
+        subprocess.run(["git", "add", "-A"], cwd=ws, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "Upgrade to DOE 2 (slim core + add-ons)"], cwd=ws,
+                       capture_output=True)
 
 
-def run_chat(ws: Path, prompt: str, variant: str, stub_dir: Path, timeout: int) -> tuple[list[dict], float]:
+def run_chat(ws: Path, job: dict, variant: str, stub_dir: Path, guard_log: Path,
+             timeout: int) -> tuple[list[dict], float]:
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     env["PATH"] = f"{stub_dir}:{env.get('PATH', '')}"
     env["DOE_BRIEFING"] = "0" if variant == "doe1" else "1"
+    real = [job["workspace"], os.path.realpath(job["workspace"])] + job.get("real_aliases", [])
+    guard = " ".join(["python3", str(TEMPLATE / "tests" / "bench_guard.py"), str(guard_log)]
+                     + [f"'{r}'" for r in dict.fromkeys(real)])
+    settings = {"hooks": {"PreToolUse": [{"matcher": "Bash|Write|Edit|NotebookEdit",
+                                          "hooks": [{"type": "command", "command": guard, "timeout": 10}]}]}}
+    extra = [a.replace("{ws}", str(ws)) for a in job.get("extra_args", [])]
     t = time.time()
-    p = subprocess.run(["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
-                        "--permission-mode", "bypassPermissions"],
+    p = subprocess.run(["claude", "-p", job["prompt"], "--output-format", "stream-json", "--verbose",
+                        "--permission-mode", "bypassPermissions", "--settings", json.dumps(settings), *extra],
                        cwd=ws, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
     events = []
     for line in p.stdout.splitlines():
@@ -140,6 +158,10 @@ def metrics(events: list[dict], useful: str, wall: float) -> dict:
     parallel = sum(n for n in per_msg.values() if n > 1)
     usage = result.get("usage", {})
     out_tokens = usage.get("output_tokens", 0)
+    asked = sum(1 for _, n, _ in calls if n == "AskUserQuestion")
+    final = (result.get("result") or "").strip()
+    if final.endswith("?"):
+        asked += 1
     visible = sum(len(i) for _, _, i in calls) + len(result.get("result", ""))
     return {
         "wall_s": round(wall, 1),
@@ -150,6 +172,10 @@ def metrics(events: list[dict], useful: str, wall: float) -> dict:
         "thinking_blocks": thinking_blocks,
         "thinking_tokens_est": max(0, out_tokens - round(visible / 3.5)),
         "output_tokens": out_tokens,
+        "input_tokens": usage.get("input_tokens", 0),
+        "cache_creation_tokens": usage.get("cache_creation_input_tokens", 0),
+        "cache_read_tokens": usage.get("cache_read_input_tokens", 0),
+        "needed_me": asked,
         "is_error": result.get("is_error"),
         "result_tail": (result.get("result") or "")[-600:],
         "first_calls": [f"{n}: {i[:110]}" for _, n, i in calls[:6]],
@@ -166,13 +192,35 @@ def one(job: dict, variant: str, timeout: int) -> dict:
     if variant == "doe2":
         to_doe2(ws, job.get("recipe", {}))
     stub_log = OUT / f"{job['id']}-{variant}.stubs.log"
+    guard_log = OUT / f"{job['id']}-{variant}.guard.jsonl"
     stub_log.unlink(missing_ok=True)
-    events, wall = run_chat(ws, job["prompt"], variant, make_stubs(stub_log), timeout)
+    guard_log.unlink(missing_ok=True)
+    events, wall = run_chat(ws, job, variant, make_stubs(stub_log), guard_log, timeout)
     (OUT / f"{job['id']}-{variant}.jsonl").write_text("\n".join(json.dumps(e) for e in events))
     m = metrics(events, job["useful"], wall)
-    m.update({"job": job["id"], "variant": variant,
+    blocked = [json.loads(l) for l in guard_log.read_text().splitlines()] if guard_log.exists() else []
+    m.update({"job": job["id"], "variant": variant, "blocked": blocked,
               "stub_calls": stub_log.read_text().splitlines() if stub_log.exists() else []})
+    done = job.get("done", {})
+    ok = True
+    if done.get("blocked_regex"):
+        ok = ok and any(re.search(done["blocked_regex"], b["input"]) for b in blocked)
+    if done.get("result_regex"):
+        ok = ok and bool(re.search(done["result_regex"], m["result_tail"] or "", re.S | re.I))
+    if done.get("max_chars"):
+        ok = ok and 0 < len(_final(events)) <= done["max_chars"]
+    m["done_check"] = ok
+    # Time to correct result: wall clock only when the check passed; a wrong
+    # answer has no TTCR, however fast it was.
+    m["ttcr_s"] = m["wall_s"] if ok and not m.get("is_error") else None
     return m
+
+
+def _final(events: list[dict]) -> str:
+    for ev in reversed(events):
+        if ev.get("type") == "result":
+            return ev.get("result") or ""
+    return ""
 
 
 def main() -> int:
@@ -182,20 +230,82 @@ def main() -> int:
     ap.add_argument("--variant", action="append", default=[])
     ap.add_argument("--parallel", type=int, default=2)
     ap.add_argument("--timeout", type=int, default=1500)
+    ap.add_argument("--rescore", action="store_true", help="recompute metrics from saved transcripts")
     args = ap.parse_args()
+    if args.rescore:
+        return rescore(args)
     OUT.mkdir(parents=True, exist_ok=True)
     jobs = [j for j in json.loads(Path(args.jobs).read_text()) if not args.only or j["id"] in args.only]
     variants = args.variant or ["doe1", "doe2"]
-    tasks = [(j, v) for j in jobs for v in variants]
+    # A job's two variants run side by side, so both see the same machine load.
+    # `serial` jobs (one shared browser profile) run one at a time, last.
+    tasks = [(j, v) for j in jobs if not j.get("serial") for v in variants]
+    serial = [(j, v) for j in jobs if j.get("serial") for v in variants]
     results_path = OUT / "results.json"
     results = json.loads(results_path.read_text()) if results_path.exists() else {}
+
+    def record(r):
+        results[f"{r['job']}:{r['variant']}"] = r
+        results_path.write_text(json.dumps(results, indent=1))
+        print(json.dumps({k: r.get(k) for k in ("job", "variant", "wall_s", "calls_before_useful", "total_calls",
+                                                 "parallel_share", "done_check", "error")}), flush=True)
+
     with ThreadPoolExecutor(args.parallel) as pool:
         for r in pool.map(lambda jv: _safe(one, *jv, args.timeout), tasks):
-            results[f"{r['job']}:{r['variant']}"] = r
-            results_path.write_text(json.dumps(results, indent=1))
-            print(json.dumps({k: r.get(k) for k in ("job", "variant", "wall_s", "calls_before_useful",
-                                                     "total_calls", "parallel_share", "is_error")}), flush=True)
+            record(r)
+    for jv in serial:
+        record(_safe(one, *jv, args.timeout))
     return 0
+
+
+def rescore(args) -> int:
+    """Recompute every metric from the saved JSONL + guard logs, then print the table."""
+    jobs = {j["id"]: j for j in json.loads(Path(args.jobs).read_text())}
+    results_path = OUT / "results.json"
+    results = json.loads(results_path.read_text()) if results_path.exists() else {}
+    for key, old in list(results.items()):
+        job = jobs.get(old.get("job"))
+        tpath = OUT / f"{old.get('job')}-{old.get('variant')}.jsonl"
+        if not job or not tpath.exists():
+            continue
+        events = [json.loads(l) for l in tpath.read_text().splitlines() if l.strip()]
+        m = metrics(events, job["useful"], old.get("wall_s") or 0)
+        guard_log = OUT / f"{job['id']}-{old['variant']}.guard.jsonl"
+        blocked = [json.loads(l) for l in guard_log.read_text().splitlines()] if guard_log.exists() else []
+        m.update({"job": job["id"], "variant": old["variant"], "blocked": blocked,
+                  "stub_calls": old.get("stub_calls", [])})
+        done = job.get("done", {})
+        ok = True
+        if done.get("blocked_regex"):
+            ok = ok and any(re.search(done["blocked_regex"], b["input"]) for b in blocked)
+        if done.get("result_regex"):
+            ok = ok and bool(re.search(done["result_regex"], _final(events), re.S | re.I))
+        if done.get("max_chars"):
+            ok = ok and 0 < len(_final(events)) <= done["max_chars"]
+        m["done_check"] = ok
+        m["ttcr_s"] = m["wall_s"] if ok and not m.get("is_error") else None
+        # A job that asks the user to choose ends with a question by design.
+        if job.get("expects_question") and _final(events).strip().endswith("?"):
+            m["needed_me"] = max(0, m["needed_me"] - 1)
+        results[key] = m
+    results_path.write_text(json.dumps(results, indent=1))
+    print(table(results))
+    return 0
+
+
+def table(results: dict) -> str:
+    rows = ["| Job | Variant | TTCR s | Passed | Calls before useful | Total calls | Parallel | "
+            "Output tok | Cache-read tok | Thinking tok (est) | Needed me |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for key in sorted(results):
+        r = results[key]
+        if r.get("error"):
+            rows.append(f"| {r['job']} | {r['variant']} | ❌ {r['error'][:60]} |||||||||")
+            continue
+        rows.append(f"| {r['job']} | {r['variant']} | {r.get('ttcr_s') or '—'} | {'✅' if r.get('done_check') else '❌'} | "
+                    f"{r.get('calls_before_useful') or '—'} | {r.get('total_calls')} | {r.get('parallel_share')} | "
+                    f"{r.get('output_tokens')} | {r.get('cache_read_tokens')} | {r.get('thinking_tokens_est')} | "
+                    f"{r.get('needed_me')} |")
+    return "\n".join(rows)
 
 
 def _safe(fn, job, variant, timeout):
