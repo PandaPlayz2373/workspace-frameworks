@@ -8,6 +8,28 @@
       "tools": [],
       "notify": false,
       "script": "python3 tests/h2h.py --contender levers --n 2 --out .tmp/bench/levers-2026-12-05 > .tmp/bench/levers-2026-12-05.log 2>&1; python3 execution/schedule.py remove h2h-levers"
+    },
+    "h2h-full-1": {
+      "at": [
+        "22:00"
+      ],
+      "days": [
+        4
+      ],
+      "tools": [],
+      "notify": false,
+      "script": "python3 tests/h2h.py --contender all --n 2 --instant-from .tmp/bench/levers-2026-12-05/results.jsonl --out .tmp/bench/full-2026-12-10 > .tmp/bench/full-2026-12-10-night1.log 2>&1; python3 execution/schedule.py remove h2h-full-1"
+    },
+    "h2h-full-2": {
+      "at": [
+        "22:00"
+      ],
+      "days": [
+        5
+      ],
+      "tools": [],
+      "notify": false,
+      "script": "if [ $(date +%Y%m%d) -ge 20261211 ]; then python3 tests/h2h.py --contender all --n 1 --rep-offset 2 --instant-from .tmp/bench/levers-2026-12-05/results.jsonl --out .tmp/bench/full-2026-12-10 > .tmp/bench/full-2026-12-10-night2.log 2>&1; python3 tests/h2h.py --report .tmp/bench/full-2026-12-10/results.jsonl --levers .tmp/bench/levers-2026-12-05/results.jsonl --post >> .tmp/bench/full-2026-12-10-night2.log 2>&1; python3 execution/schedule.py remove h2h-full-2; else echo 'not before 2026-12-11'; fi"
     }
   }
 }

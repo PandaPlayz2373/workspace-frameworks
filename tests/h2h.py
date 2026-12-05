@@ -352,6 +352,57 @@ def summarize(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def report_card(results: Path, levers: Path | None) -> dict:
+    """The Done-when tables as one Crucible card: task x contender, column winners, lever verdicts."""
+    rows = [json.loads(l) for l in results.read_text().splitlines() if l.strip()]
+    ok = [r for r in rows if r.get("passed") is not None]
+    contenders = [c for c in ALL if any(r["contender"] == c for r in ok)]
+    tasks = sorted({r["task"] for r in ok})
+    def cell(t, c):
+        rs = [r for r in ok if r["task"] == t and r["contender"] == c]
+        passed = [r for r in rs if r["passed"]]
+        tok = [((r.get("input_tokens") or 0) + (r.get("output_tokens") or 0)) or r.get("agent_tokens") or 0 for r in rs]
+        return {"pass": f"{len(passed)}/{len(rs)}" if rs else "—",
+                "ttcr": statistics.median([r["ttcr_s"] for r in passed]) if passed else None,
+                "tok": round(sum(tok) / len(passed)) if passed else None,
+                "first": statistics.median([r["calls_before_useful"] for r in rs if r.get("calls_before_useful")])
+                if any(r.get("calls_before_useful") for r in rs) else None}
+    table = []
+    for t in tasks:
+        cells = {c: cell(t, c) for c in contenders}
+        best = min((c for c in contenders if cells[c]["ttcr"]), key=lambda c: cells[c]["ttcr"], default=None)
+        table.append([t] + [f"{cells[c]['pass']} · {cells[c]['ttcr']:.0f} s" if cells[c]["ttcr"] else cells[c]["pass"]
+                            for c in contenders] + [best or "—"])
+    blocks = [{"table": {"columns": ["Task"] + contenders + ["Fastest correct"], "rows": table}}]
+    totals = []
+    for c in contenders:
+        rs = [r for r in ok if r["contender"] == c]
+        passed = [r for r in rs if r["passed"]]
+        tok = [((r.get("input_tokens") or 0) + (r.get("output_tokens") or 0)) or r.get("agent_tokens") or 0 for r in rs]
+        totals.append([c, f"{len(passed)}/{len(rs)}",
+                       f"{statistics.median([r['ttcr_s'] for r in passed]):.0f} s" if passed else "—",
+                       str(round(sum(tok) / len(passed))) if passed else "—"])
+    blocks.append({"table": {"columns": ["Contender", "First-try pass", "Median time to correct", "Tokens per solved"],
+                             "rows": totals}})
+    if levers and levers.exists():
+        lv = [json.loads(l) for l in levers.read_text().splitlines() if l.strip()]
+        lv = [r for r in lv if r.get("passed") is not None]
+        def agg(c):
+            rs = [r for r in lv if r["contender"] == c]
+            passed = [r for r in rs if r["passed"]]
+            return len(passed), len(rs), sum(statistics.median([r["wall_s"] for r in rs if r["task"] == t])
+                                             for t in {r["task"] for r in rs})
+        bp, bn, bt = agg("doe2")
+        lrows = []
+        for c in LEVERS[1:]:
+            p_, n_, t_ = agg(c)
+            kept = p_ >= bp and t_ < bt
+            lrows.append([c, f"{t_ - bt:+.0f} s", f"{p_}/{n_} vs {bp}/{bn}", "kept" if kept else "dropped"])
+        blocks.append({"table": {"columns": ["Lever", "Time change vs DOE 2", "Pass rate", "Verdict"], "rows": lrows}})
+    blocks.append({"note": f"Raw runs: {results}" + (f" and {levers}" if levers else "")})
+    return {"title": "Head-to-head results", "lead": "Same 10 real tasks, same checks, 3 runs each.", "blocks": blocks}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--task", action="append", default=[])
@@ -362,11 +413,20 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--summarize", help="print the table for an existing results.jsonl")
+    ap.add_argument("--report", help="results.jsonl: print (and with --post, send) the results card")
+    ap.add_argument("--levers", help="lever results.jsonl for the report's lever table")
+    ap.add_argument("--post", action="store_true", help="post the report card into Evan's latest chat here")
     ap.add_argument("--rep-offset", type=int, default=0, help="number reps from offset+1 (spread n=3 over nights)")
     ap.add_argument("--instant-from", help="lever results.jsonl: doe2-instant takes the fastest lever that kept the pass rate")
     args = ap.parse_args()
     if args.instant_from and Path(args.instant_from).exists():
         print(pick_instant(Path(args.instant_from)))
+    if args.report:
+        card = report_card(Path(args.report), Path(args.levers) if args.levers else None)
+        print(json.dumps(card))
+        if args.post:
+            print(C.post_card(card, "Head-to-head results"))
+        return 0
     if args.summarize:
         print(summarize([json.loads(l) for l in Path(args.summarize).read_text().splitlines() if l.strip()]))
         return 0

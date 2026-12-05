@@ -17,18 +17,20 @@
   Not reached: Carter's home (no access), the laptop's 44 (frame upgrade; needs a Windows backup step first).
 
 ## In progress
-- Re-test of proposal 20261205-001440-1 (CLAUDE.md working-loop line): 5 runs side by side in crucible (.tmp/evals/retest-*.log).
-- Phase 6: background agent drafting the 10-task suite into .tmp/phase6/ (no runs yet; pilot + estimate go to Evan first).
+- Phase 6 scheduled (template's schedule add-on, state/schedule.json): lever screen Fri Dec 5 22:00 (6 variants x 4
+  tasks x 2); full suite Thu Dec 10 22:00 (n=2) + Fri Dec 11 22:00 (n=1, then the results card posts itself here).
 
 ## Next steps
-1. Re-test proposal 20261205-001440-1 (CLAUDE.md working-loop line) at n=5 side by side; if it holds, put it in the template.
-2. Phase 6: 10-task head-to-head suite (scoreboard = TTCR, first-try pass, tokens/solved, calls before useful).
+1. After Dec 11: read the results card; whatever won becomes DOE 2's default settings; add the suite to the
+   evals add-on's nightly so the lead is kept. Gemini needs an interactive sign-in to be compared.
+2. CLAUDE.md working-loop proposal: rejected at n=5 side by side (release time swings 150-760 s per run).
 
 ## Where things live
 - Template/registry: this repo, origin github.com/PandaPlayz2373/workspace-frameworks (private)
 - Receiver for this repo: launchd com.trifactor.directive-runner, :8787, funnel /runner (still on; last real run Aug 15)
 - Daily briefing: social-media-manager Discord bot (launchd com.tfs.social-discord-bot, dailyTick in discord-bot/src/index.js)
 - Nightly evals: crucible 03:00, social-media-manager 04:30 (launchd com.trifactor.<ws>.evals-nightly; full run + 1 candidate)
+- Head-to-head: tests/h2h.py + tests/h2h/ (10 tasks); results .tmp/bench/<date>/results.jsonl
 - Workspace mining data: /Users/Shared/crucible/projects/prompt-forge/.tmp/doe-mining/
 - Before/after numbers: .tmp/bench-before.json, .tmp/bench-after.json; dry run: .tmp/upgrade/plan.md
 
