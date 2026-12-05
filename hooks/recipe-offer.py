@@ -86,6 +86,8 @@ def recipe_runs(cwd: Path) -> list[str]:
     """The `run:` command of every directive, so running one counts as using a recipe."""
     out = []
     for p in sorted((cwd / "directives").glob("*.md")):
+        if p.name == "README.md":
+            continue
         try:
             head = p.read_text(encoding="utf-8", errors="replace")[:2000]
         except OSError:
@@ -122,7 +124,8 @@ def assess(events: list[dict], runs: list[str] | None = None) -> dict:
                 # write into execution/ or directives/ is saving one.
                 if any(r in target for r in runs):
                     used = True
-                if re.search(r"(write_text|open\([^)]*['\"]w|sed -i|>\s*\S*|tee\s+\S*)[^\n]*\b(execution|directives)/", target):
+                if (re.search(r"write_text|open\([^)]*['\"][wa]|sed -i|>\s*\S|\btee\s", target)
+                        and re.search(r"\b(execution|directives)/[\w./-]+\.(py|sh|js|mjs|md)", target)):
                     saved = True
     return {"calls": calls, "used_recipe": used, "saved": saved, "offered": offered}
 
