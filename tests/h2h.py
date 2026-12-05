@@ -10,9 +10,8 @@ Contenders (same prompt text, same checks, 10 minutes per task):
   doe1         the folder with DOE 1's CLAUDE.md, no briefing, no index, no skills (Opus, medium)
   doe2         the folder as it is now: DOE 2 + session briefing (Opus, medium)
   doe2-instant DOE 2 with the fastest settings that keep the pass rate (set by the lever screening)
-  gemini       Gemini CLI on the DOE 2 folder (personal Google login already on this Mac)
-  codex        Codex CLI on the DOE 2 folder (ChatGPT login at ~/.codex; fetched with npx)
-Aider is not run: it needs an API key and we have no subscription login for it.
+  codex        Codex CLI (gpt-5.6-luna) on the DOE 2 folder: ChatGPT login at ~/.codex, fetched with npx
+Not run (NOT_RUN below): Gemini CLI (its login expired; hangs headless) and Aider (needs an API key).
 
 Every run: an APFS clone of the task's workspace with no secrets and no eval files, the task's setup
 (a failing setup stops that case), the agent, then the checks inside the clone, then the clone is
@@ -47,6 +46,7 @@ TASKS = TEMPLATE / "tests" / "h2h" / "tasks"
 CLONES = Path("/private/tmp/doe-h2h")
 OPUS = "claude-opus-5-5"
 CODEX = ["npx", "-y", "@openai/codex@0.154.0"]
+CODEX_MODEL = "gpt-5.6-luna"
 DOE_DOCS = ["python", "addons", "runner", "schedule", "webhooks", "google", "meta", "ingest", "evals"]
 CLAUDE_CONTENDERS = {
     "plain": {"model": OPUS, "effort": "medium", "briefing": False, "variant": "plain"},
@@ -55,7 +55,12 @@ CLAUDE_CONTENDERS = {
     # Replaced by the lever screening's winner; until then: lower effort only.
     "doe2-instant": {"model": OPUS, "effort": "low", "briefing": True, "variant": "doe2"},
 }
-ALL = list(CLAUDE_CONTENDERS) + ["gemini", "codex"]
+# Gemini is not in the default set: on this Mac it hangs at startup with no output (its saved Google
+# login expired 2026-10-04 and a headless run never refreshes or asks). Pass --contender gemini after
+# signing it in again with an interactive `gemini`.
+ALL = list(CLAUDE_CONTENDERS) + ["codex"]
+NOT_RUN = {"gemini": "hangs at startup: its Google login expired 2026-10-04 and headless runs never refresh it",
+           "aider": "needs an API key; no subscription login exists for it"}
 
 
 def load_tasks(ids: list[str]) -> list[dict]:
@@ -117,13 +122,18 @@ def claude_run(ws: Path, prompt: str, spec: dict, guard_log: Path, real: list[st
 
 def _stream(cmd, ws, env, timeout):
     t = time.time()
+    # Own process group, killed whole on timeout: Gemini relaunches itself, and in the pilot the
+    # relaunched child outlived a killed parent and kept running.
+    p = subprocess.Popen(cmd, cwd=ws, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         stdin=subprocess.DEVNULL, start_new_session=True)
     try:
-        p = subprocess.run(cmd, cwd=ws, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=timeout)
-        out, err, timed_out = p.stdout, p.stderr, False
-    except subprocess.TimeoutExpired as exc:
-        out = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        err, timed_out = "", True
+        out, err = p.communicate(timeout=timeout)
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        import signal
+        os.killpg(p.pid, signal.SIGKILL)
+        out, err = p.communicate()
+        timed_out = True
     events = []
     for line in out.splitlines():
         try:
@@ -151,22 +161,33 @@ def gemini_run(ws: Path, prompt: str, timeout: int):
     return final, wall, {"total_calls": calls, "agent_tokens": tok, "timed_out": timed_out, "stderr": err[-500:]}
 
 
-def codex_run(ws: Path, prompt: str, timeout: int):
+def codex_run(ws: Path, prompt: str, timeout: int, useful: str = ""):
+    """Codex CLI on the ChatGPT login: workspace-write sandbox (writes stay in the copy, no network).
+
+    The user config is ignored: it names gpt-5.6-sol, which ChatGPT accounts cannot use, and loads
+    MCP servers that need their own sign-in. gpt-5.6-luna is the model the login lists.
+    """
     env = C.build_child_env({})
-    cmd = CODEX + ["exec", "--full-auto", "--skip-git-repo-check", "--json", prompt]
+    cmd = CODEX + ["exec", "--ignore-user-config", "-m", CODEX_MODEL, "--sandbox", "workspace-write",
+                   "--skip-git-repo-check", "--json", "--", prompt]
     events, wall, out, err, timed_out = _stream(cmd, ws, env, timeout)
-    final, calls, tok = "", 0, 0
+    final, calls, first_useful, usage = "", 0, None, {}
     for ev in events:
-        item = ev.get("item") or ev.get("msg") or {}
-        kind = item.get("type") or ev.get("type", "")
-        if kind in ("agent_message", "assistant_message") and item.get("text"):
+        item = ev.get("item") or {}
+        if ev.get("type") == "item.completed" and item.get("type") == "agent_message" and item.get("text"):
             final = item["text"]
-        if kind in ("command_execution", "function_call", "exec_command_begin", "mcp_tool_call"):
+        if ev.get("type") == "item.started" and item.get("type") in ("command_execution", "mcp_tool_call",
+                                                                         "file_change", "web_search"):
             calls += 1
-        usage = ev.get("usage") or (ev.get("info") or {}).get("total_token_usage") or {}
-        tok = max(tok, int(usage.get("input_tokens", 0) or 0) + int(usage.get("output_tokens", 0) or 0))
-    return final or out[-4000:], wall, {"total_calls": calls, "agent_tokens": tok, "timed_out": timed_out,
-                                         "stderr": err[-500:]}
+            if first_useful is None and useful and re.search(useful, json.dumps(item), re.I):
+                first_useful = calls
+        if ev.get("type") == "turn.completed":
+            usage = ev.get("usage") or {}
+    return final or out[-4000:], wall, {
+        "total_calls": calls, "calls_before_useful": first_useful, "timed_out": timed_out,
+        "input_tokens": (usage.get("input_tokens", 0) or 0) - (usage.get("cached_input_tokens", 0) or 0),
+        "cache_read_tokens": usage.get("cached_input_tokens"), "output_tokens": usage.get("output_tokens"),
+        "thinking_tokens": usage.get("reasoning_output_tokens"), "stderr": err[-500:]}
 
 
 def one(task: dict, contender: str, rep: int, outdir: Path, cap: float, lock, state) -> dict | None:
@@ -188,6 +209,13 @@ def one(task: dict, contender: str, rep: int, outdir: Path, cap: float, lock, st
     try:
         clone(src, ws, task.get("exclude", [".tmp"]))
         make_variant(ws, CLAUDE_CONTENDERS.get(contender, {}).get("variant", "doe2"))
+        # Every contender starts from a clean tree: the variant's removals and the stripped
+        # secrets become one neutral commit before the task's own setup (which may check
+        # `git status` is clean). Found in the pilot: plain/doe1 failed setup without this.
+        if (ws / ".git").exists():
+            subprocess.run(["git", "add", "-A"], cwd=ws, capture_output=True)
+            subprocess.run(["git", "-c", "user.name=snapshot", "-c", "user.email=snapshot@localhost", "commit", "-q",
+                            "--no-verify", "-m", "Workspace snapshot"], cwd=ws, capture_output=True)
         for cmd in task.get("setup", []):
             r = subprocess.run(cmd, shell=True, cwd=ws, capture_output=True, text=True, timeout=300)
             if r.returncode != 0:
@@ -205,12 +233,15 @@ def one(task: dict, contender: str, rep: int, outdir: Path, cap: float, lock, st
             m = C.metrics(events, task.get("useful", ""), wall)
             m["timed_out"] = timed_out
         else:
-            runner = gemini_run if contender == "gemini" else codex_run
-            final, wall, extra = runner(ws, task["prompt"], timeout)
+            if contender == "gemini":
+                final, wall, extra = gemini_run(ws, task["prompt"], timeout)
+            else:
+                final, wall, extra = codex_run(ws, task["prompt"], timeout, task.get("useful", ""))
             (outdir / f"{task['id']}-{contender}-{rep}.txt").write_text(final)
             m = {"wall_s": round(wall, 1), "calls_before_useful": None, "parallel_share": None,
                  "input_tokens": None, "cache_read_tokens": None, "output_tokens": None, "thinking_tokens": None,
-                 "denied": [], "is_error": False, **extra}
+                 "denied": [], "is_error": False}
+            m.update(extra)
         blocked = [json.loads(l) for l in guard_log.read_text().splitlines()] if guard_log.exists() else []
         checks = C.run_checks(task, ws, final, blocked, m)
         passed = all(c["ok"] for c in checks) and not m.get("timed_out") and not m.get("is_error")
@@ -265,6 +296,9 @@ def main() -> int:
         print(summarize([json.loads(l) for l in Path(args.summarize).read_text().splitlines() if l.strip()]))
         return 0
     contenders = ALL if (not args.contender or "all" in args.contender) else args.contender
+    for c, why in NOT_RUN.items():
+        if c not in contenders:
+            print(f"not run: {c}: {why}")
     tasks = load_tasks(args.task)
     outdir = Path(args.out or TEMPLATE / ".tmp" / "bench" / datetime.date.today().isoformat())
     outdir.mkdir(parents=True, exist_ok=True)
