@@ -146,12 +146,20 @@ def improve(max_candidates: int = 5, cap: float = C.DEFAULT_CAP, n: int = 3,
     PROPOSALS.mkdir(parents=True, exist_ok=True)
     for i in range(max_candidates):
         idea = ask_fable(targets, files, tried)
+        problem = None
         if not idea or idea.get("file") not in files:
-            tried.append({"file": str((idea or {}).get("file")), "why": "-", "reason": "unusable reply"})
-            continue
-        full = (C.ROOT / idea["file"]).read_text(encoding="utf-8")
-        if full.count(idea.get("old", "")) != 1 or not idea.get("old"):
-            tried.append({**idea, "reason": "the text to replace was not found exactly once"})
+            problem = "unusable reply (no JSON, or a file it may not change)"
+        else:
+            full = (C.ROOT / idea["file"]).read_text(encoding="utf-8")
+            if not idea.get("old") or full.count(idea["old"]) != 1:
+                problem = "the text it wanted to replace is not in the file exactly once"
+        if problem:
+            idea = idea or {}
+            tried.append({"file": str(idea.get("file")), "why": idea.get("why", "-"), "reason": problem})
+            with REJECTED.open("a") as fh:
+                fh.write(json.dumps({"id": f"{stamp}-{i}", "file": str(idea.get("file")), "why": idea.get("why", ""),
+                                     "reason": problem, "diff": ""}) + "\n")
+            print(f"candidate {i}: dropped before testing ({problem})", flush=True)
             continue
         variant = full.replace(idea["old"], idea["new"], 1)
         vpath = C.SCRATCH_LOGS / f"variant-{i}.txt"
