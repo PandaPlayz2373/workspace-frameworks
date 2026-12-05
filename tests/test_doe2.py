@@ -308,6 +308,9 @@ class TestSnapshot(Base):
         src.mkdir()
         (src / "a.txt").write_text("hi")
         os.mkfifo(src / "code.fifo")  # e.g. icloudpd's 2FA pipe in ad-set
+        import socket as _socket
+        sock = _socket.socket(_socket.AF_UNIX)  # e.g. a stale Postgres socket (trusshield)
+        sock.bind(str(src / ".s.PGSQL.1"))
         tool = EXEC / "tools" / "snapshot_topic.py"
         snap = json.loads(subprocess.run(["python3", tool, "--path", src, "--force"], capture_output=True,
                                          text=True, timeout=60).stdout)["snapshot"]
@@ -316,6 +319,7 @@ class TestSnapshot(Base):
                                           timeout=60).stdout)
             self.assertEqual(v["verdict"], "intact")
         finally:
+            sock.close()
             shutil.rmtree(snap, ignore_errors=True)
 
 
@@ -352,7 +356,7 @@ class TestUpgrade(Base):
         self.assertNotIn("execution/tools/mine.py", acts)
         r = run(PY, EXEC / "upgrade.py", "--path", old, "--apply")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        applied = json.loads((self.out / "applied.json").read_text())["old-ws"]
+        applied = json.loads((self.out / "applied.json").read_text())[str(old.resolve())]
         try:
             for p, data in before.items():
                 self.assertEqual((old / p).read_bytes(), data, f"{p} must be untouched")

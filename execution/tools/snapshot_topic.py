@@ -172,7 +172,9 @@ def verify(snapshot_dir: Path) -> dict:
     current["files"].pop(MANIFEST_NAME, None)  # written after the clone
 
     expected, actual = manifest["files"], current["files"]
-    missing = sorted(set(expected) - set(actual))
+    # cp cannot copy a socket (a stale Postgres .s.PGSQL.* is the usual one), and
+    # a socket holds no data, so its absence from the clone is not damage.
+    missing = sorted(rel for rel in set(expected) - set(actual) if expected[rel].get("special") != "s")
     extra = sorted(set(actual) - set(expected))
     corrupt = [
         rel for rel in set(expected) & set(actual)

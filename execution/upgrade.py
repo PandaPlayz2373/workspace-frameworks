@@ -410,12 +410,13 @@ def main() -> int:
             print(f"skip  {p['name']}: {'; '.join(p['blockers'])}")
             continue
         try:
-            results[p["name"]] = apply(p)
-            r = results[p["name"]]
+            # Keyed by path: two workspaces can share a folder name (personal-manager).
+            results[p["workspace"]] = apply(p)
+            r = results[p["workspace"]]
             print(f"done  {p['name']}: {len(r['changed'])} change(s), {len(r['skipped'])} skipped, "
                   f"{len(r['errors'])} error(s), commit={r.get('commit', 'n/a')}, snapshot verified")
         except Exception as exc:  # one failure must not stop the rest
-            results[p["name"]] = {"error": str(exc)}
+            results[p["workspace"]] = {"error": str(exc)}
             print(f"FAIL  {p['name']}: {exc}")
     (OUT / "applied.json").write_text(json.dumps(results, indent=1))
     return 0 if not any("error" in r for r in results.values()) else 1
