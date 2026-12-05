@@ -367,10 +367,19 @@ def apply(p: dict) -> dict:
     subprocess.run([sys.executable, str(T.TEMPLATE / "execution" / "index.py"), "--path", str(ws)],
                    capture_output=True)
     if p["git"] == "clean":
-        subprocess.run(["git", "add", "-A"], cwd=ws, capture_output=True)
-        r = subprocess.run(["git", "commit", "-q", "-m", "Upgrade to DOE 2 (slim core + add-ons)"],
+        # Only the paths this upgrade touched: other chats may be editing the
+        # repo right now, and `git add -A` would sweep their work into this commit.
+        touched = [c.split(" ", 1)[1] for c in done["changed"]] + [
+            ".gitignore", ".doe.json", "execution/INDEX.md", "state", ".claude/skills"]
+        touched = [t for t in dict.fromkeys(touched)
+                   if (ws / t).exists() or subprocess.run(["git", "ls-files", "--error-unmatch", t], cwd=ws,
+                                                          capture_output=True).returncode == 0]
+        subprocess.run(["git", "add", "-A", "--", *touched], cwd=ws, capture_output=True)
+        r = subprocess.run(["git", "commit", "-q", "-m", "Upgrade to DOE 2 (slim core + add-ons)", "--", *touched],
                            cwd=ws, capture_output=True, text=True)
         done["commit"] = r.returncode == 0
+        if r.returncode != 0:
+            done["commit_error"] = (r.stderr or r.stdout).strip()[-300:]
     return done
 
 
