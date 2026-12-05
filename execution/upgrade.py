@@ -2,7 +2,7 @@
 """Upgrade existing DOE workspaces to the current template (dry run unless --apply).
 
 Use when: bringing an existing DOE workspace up to the current template.
-Run: python3 /Users/tfs/directive-runner/execution/upgrade.py --path <ws>
+Run: python3 /Users/tfs/directive-runner/execution/upgrade.py --path <ws>  (an approved list: --apply --paths-file <file>)
 Takes: ~3 s dry run per workspace
 
     python3 execution/upgrade.py                       # dry run: every workspace on this Mac
@@ -221,7 +221,8 @@ def plan(ws: Path) -> dict:
 
     files: list[dict] = []
     for rel in sorted(template_paths | set(keep)):
-        if rel in never or rel.startswith(".tmp/") or rel.startswith("state/schedule"):
+        # .gitignore is merged (missing rules appended), never replaced or removed.
+        if rel in never or rel == ".gitignore" or rel.startswith(".tmp/") or rel.startswith("state/schedule"):
             continue
         if rel in keep:
             action = T.plan_install(ws, rel, keep[rel], blobs)
@@ -376,6 +377,7 @@ def apply(p: dict) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--path", action="append", default=[])
+    ap.add_argument("--paths-file", help="file with one workspace path per line (an approved list)")
     ap.add_argument("--all", action="store_true", help="with --apply: every unblocked workspace")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--include-blocked", action="append", default=[],
@@ -383,6 +385,9 @@ def main() -> int:
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
 
+    if args.paths_file:
+        args.path += [l.strip() for l in Path(args.paths_file).read_text().splitlines()
+                      if l.strip() and not l.startswith("#")]
     targets = [Path(p).expanduser().resolve() for p in args.path] or discover()
     plans = [plan(ws) for ws in targets if T.is_doe(ws)]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -396,7 +401,7 @@ def main() -> int:
             print("\n" + "\n".join(detail(p) for p in plans))
         print(f"\nDry run. Detail per workspace: {OUT / 'plan.md'}")
         return 0
-    if not args.path and not args.all:
+    if not args.path and not args.all:  # --paths-file has filled args.path by now
         print("✗ --apply needs --path <ws> or --all", file=sys.stderr)
         return 2
     results = {}
