@@ -40,7 +40,7 @@ def core() -> dict:
 
 def addon(name: str) -> dict:
     path = ADDONS_DIR / f"{name}.json"
-    if not path.is_file() or name == "core":
+    if not path.is_file() or name in ("core", "devs"):
         raise KeyError(name)
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -50,7 +50,10 @@ def addon_names(include_hidden: bool = False) -> list[str]:
     for p in sorted(ADDONS_DIR.glob("*.json")):
         if p.stem == "core":
             continue
-        if include_hidden or not json.loads(p.read_text(encoding="utf-8")).get("hidden"):
+        spec = json.loads(p.read_text(encoding="utf-8"))
+        if "files" not in spec:  # devs.json and other settings files are not add-ons
+            continue
+        if include_hidden or not spec.get("hidden"):
             out.append(p.stem)
     return out
 

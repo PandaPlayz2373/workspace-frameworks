@@ -15,6 +15,7 @@ Takes: seconds to install; a run takes as long as its directive
     python3 execution/schedule.py kick daily_briefing      # run it now, under launchd
     python3 execution/schedule.py remove daily_briefing
     python3 execution/schedule.py run daily_briefing       # what launchd calls
+    python3 execution/schedule.py add evals-nightly --at 03:30 --script "python3 execution/evals/run.py --nightly"
 
 Modelled on social-media-manager's daily briefing (its Discord bot runs one
 `claude -p` a day inside the workspace, Default output style, and posts the
@@ -137,11 +138,13 @@ def install(slug: str, job: dict) -> None:
 
 
 def cmd_add(args) -> int:
-    if not (config.DIRECTIVES_DIR / f"{args.slug}.md").exists():
-        print(f"✗ no directive at directives/{args.slug}.md", file=sys.stderr)
+    if not args.script and not (config.DIRECTIVES_DIR / f"{args.slug}.md").exists():
+        print(f"✗ no directive at directives/{args.slug}.md (or pass --script for a plain command)", file=sys.stderr)
         return 2
     job = {"at": args.at, "days": parse_days(args.days),
            "tools": [t for t in args.tools.split(",") if t], "notify": args.notify}
+    if args.script:
+        job["script"] = args.script
     calendar(job["at"], job["days"])  # validate before touching launchd
     if args.dry_run:
         print(plistlib.dumps(build_plist(args.slug, job)).decode())
@@ -200,7 +203,16 @@ def cmd_run(args) -> int:
         print(f"{datetime.now():%F %T} {args.slug}: previous run still going, skipped")
         return 0
     print(f"{datetime.now():%F %T} {args.slug}: start")
-    result = run_directive.run(args.slug, None, job.get("tools") or [])
+    if job.get("script"):
+        # A plain command (the nightly eval), no model call of its own.
+        from lib.childenv import build_child_env
+        t0 = time.time()
+        p = subprocess.run(job["script"], shell=True, cwd=config.ROOT, env=build_child_env({}),
+                           capture_output=True, text=True, timeout=6 * 3600)
+        result = {"ok": p.returncode == 0, "output": (p.stdout + p.stderr)[-4000:],
+                  "returncode": p.returncode, "duration_s": round(time.time() - t0, 1)}
+    else:
+        result = run_directive.run(args.slug, None, job.get("tools") or [])
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     body = result.get("output") or result.get("error") or ""
     (runs / f"{stamp}.md").write_text(body + "\n", encoding="utf-8")
@@ -223,6 +235,7 @@ def main() -> int:
     a.add_argument("--tools", default="", help="comma-separated grant, see run_directive.py")
     a.add_argument("--notify", action="store_true", help="post the result to Discord/Slack")
     a.add_argument("--dry-run", action="store_true", help="print the plist, install nothing")
+    a.add_argument("--script", help="run this shell command instead of a directive (e.g. the nightly eval)")
     for name in ("remove", "kick", "run"):
         sub.add_parser(name).add_argument("slug")
     sub.add_parser("list")

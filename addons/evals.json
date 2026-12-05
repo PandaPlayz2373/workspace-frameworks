@@ -1,0 +1,11 @@
+{
+  "name": "evals",
+  "description": "BETA. Tests this workspace's instructions and recipes against real tasks, turns mistakes into tests, and proposes changes only when the scores prove them.",
+  "beta": true,
+  "dev_only": true,
+  "requires": ["runner"],
+  "files": ["execution/evals/common.py", "execution/evals/guard.py", "execution/evals/run.py", "execution/evals/improve.py", "execution/evals/learn.py", "evals/cases/README.md", "docs/evals.md"],
+  "env": {"EVALS_USAGE_CAP": "60"},
+  "post_add": "evals_hooks",
+  "next": "write cases in evals/cases/, then: python3 execution/evals/run.py   (docs/evals.md)"
+}

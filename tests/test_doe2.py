@@ -181,6 +181,100 @@ class TestRecipeOffer(Base):
                                          crucible=True)[0])
 
 
+class TestEvals(Base):
+    def _mods(self):
+        import importlib.util
+        mods = {}
+        for name in ("guard", "learn", "improve"):
+            spec = importlib.util.spec_from_file_location(f"ev_{name}", EXEC / "evals" / f"{name}.py")
+            m = importlib.util.module_from_spec(spec)
+            sys.path.insert(0, str(EXEC / "evals"))
+            spec.loader.exec_module(m)
+            mods[name] = m
+        return mods
+
+    def test_beta_visible_to_devs_only_and_hook(self):
+        ws = new_ws(self.tmp)
+        run("git", "init", "-q", cwd=ws) if not (ws / ".git").exists() else None
+        env_other = dict(os.environ, DOE_USER="someone-else")
+        r = subprocess.run([PY, EXEC / "addon.py", "list", "--path", ws], capture_output=True, text=True, env=env_other)
+        self.assertNotIn("evals", r.stdout)
+        r = subprocess.run([PY, EXEC / "addon.py", "add", "evals", "--path", ws], capture_output=True, text=True,
+                           env=env_other)
+        self.assertEqual(r.returncode, 1)
+        env_dev = dict(os.environ, DOE_USER="tfs")
+        self.assertIn("evals (BETA)", subprocess.run([PY, EXEC / "addon.py", "list", "--path", ws],
+                                                     capture_output=True, text=True, env=env_dev).stdout)
+        r = subprocess.run([PY, EXEC / "addon.py", "add", "evals", "--path", ws], capture_output=True, text=True,
+                           env=env_dev)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        hook = ws / ".git" / "hooks" / "post-commit"
+        self.assertIn("DOE evals quick check", hook.read_text())
+        self.assertTrue((ws / "execution" / "evals" / "run.py").exists())
+        r = subprocess.run([PY, EXEC / "addon.py", "remove", "evals", "--path", ws], capture_output=True, text=True,
+                           env=env_dev)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("DOE evals quick check", hook.read_text())
+        self.assertFalse((ws / "execution" / "evals" / "run.py").exists())
+
+    def test_upgrader_never_switches_evals_on(self):
+        ws = new_ws(self.tmp)
+        os.environ["DOE_UPGRADE_OUT"] = str(self.tmp / "up")
+        try:
+            run(PY, EXEC / "upgrade.py", "--path", ws)
+            plan = json.loads((self.tmp / "up" / "plan.json").read_text())[0]
+        finally:
+            os.environ.pop("DOE_UPGRADE_OUT", None)
+        self.assertNotIn("evals", plan["addons_on"])
+        self.assertFalse(any(f["path"].startswith("execution/evals/") for f in plan["files"]))
+
+    def test_guard_blocks_sends_not_reads(self):
+        log = self.tmp / "g.jsonl"
+        def g(cmd, tool="Bash"):
+            payload = json.dumps({"tool_name": tool, "cwd": "/tmp/x", "tool_input": {"command": cmd}})
+            return subprocess.run(["python3", EXEC / "evals" / "guard.py", log, "/real/ws"], input=payload,
+                                  capture_output=True, text=True).returncode
+        self.assertEqual(g("curl -s https://example.com/feed.json"), 0)
+        self.assertEqual(g("python3 scripts/check-reply-log.py --count 2026-12-03"), 0)
+        self.assertEqual(g('curl -X POST https://discord.com/api/webhooks/1 -d "{}"'), 2)
+        self.assertEqual(g("node scripts/post-to-discord.js"), 2)
+        self.assertEqual(g("touch /Users/Shared/crucible/requests/release"), 2)
+        self.assertEqual(g("cd /real/ws && git status"), 2)
+        self.assertEqual(g("", "mcp__claude_ai_Gmail__send_message"), 2)
+        self.assertEqual(len(log.read_text().splitlines()), 5)
+
+    def test_learn_detects_corrections_and_scrubs(self):
+        m = self._mods()["learn"]
+        ev = [{"type": "user", "message": {"content": "find the raw video for ep 9"}},
+              {"type": "user", "message": {"content": "no, that's the wrong episode"}}]
+        self.assertTrue(m.detect(ev)["corrections"])
+        retry = [{"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "npm run build"}}]}}] * 3
+        self.assertTrue(m.detect(retry)["retries"])
+        t = self.tmp / "t.jsonl"
+        t.write_text("\n".join(json.dumps(e) for e in ev))
+        m.CASES = self.tmp / "cases"
+        sys.argv = ["learn.py", "save", "--transcript", str(t), "--id", "ep9 raw video",
+                    "--prompt", "use key sk-ant-abcdefghijklmnopqrstuvwxyz0123456789 to find ep 9",
+                    "--check", '{"type":"output_regex","pattern":"Ep9"}']
+        self.assertEqual(m.main(), 0)
+        case = json.loads((self.tmp / "cases" / "ep9-raw-video.json").read_text())
+        self.assertNotIn("sk-ant-abcdefghijklmnopqrstuvwxyz0123456789", case["prompt"])
+
+    def test_improver_keeps_only_proven_changes(self):
+        m = self._mods()["improve"]
+        def s(score, med, spread=4, n=3, held=False):
+            return {"score": score, "passed": round(score * n), "n": n, "median_s": med, "median_s_all": med,
+                    "spread_s": spread, "held_out": held}
+        base = {"a": s(2 / 3, 60), "b": s(1.0, 30), "h": s(1.0, 40, held=True)}
+        self.assertTrue(m.compare(base, {"a": s(1.0, 55), "b": s(1.0, 31), "h": s(1.0, 41, held=True)})[0])
+        ok, why = m.compare(base, {"a": s(1.0, 55), "b": s(1.0, 30), "h": s(2 / 3, 40, held=True)})
+        self.assertFalse(ok, "a held-out case got worse")
+        self.assertIn("h", why)
+        self.assertFalse(m.compare(base, {"a": s(2 / 3, 58), "b": s(1.0, 29), "h": s(1.0, 39, held=True)})[0],
+                         "2 s faster is inside the noise")
+
+
 class TestContextTrim(Base):
     def test_over_4kb_moves_to_history(self):
         ws = new_ws(self.tmp)

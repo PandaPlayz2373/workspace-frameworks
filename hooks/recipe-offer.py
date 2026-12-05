@@ -146,6 +146,57 @@ def should_offer(payload: dict, crucible: bool | None = None) -> tuple[bool, dic
     return ok, info
 
 
+CORRECTION = re.compile(r"^\s*(no\b|nope\b|that'?s (wrong|not (it|right|what))|wrong\b|i said\b|not what i)", re.I)
+TEST_REASON = (
+    "In this task {what}. This workspace has the evals add-on (beta), so before you finish, offer to turn it into a "
+    "test that catches the same mistake next time: reply with ONE ```answer card titled \"Save this as a test?\", "
+    "a one-line lead in plain English saying what the test would check, and choices "
+    "[{{\"id\":\"save-test\",\"label\":\"Save test\"}},{{\"id\":\"skip\",\"label\":\"Skip\"}}]. "
+    "On Save test, run: python3 execution/evals/learn.py save --transcript <this chat's transcript> --id <slug> "
+    "--check '<one deterministic check as JSON>'. Create nothing on Skip. Keep the rest of your reply as it was."
+)
+
+
+def test_offer(payload: dict, crucible: bool | None = None) -> str | None:
+    """The reason text for a "Save this as a test?" card, or None."""
+    if payload.get("stop_hook_active"):
+        return None
+    cwd = Path(payload.get("cwd") or os.getcwd())
+    try:
+        addons = json.loads((cwd / ".doe.json").read_text()).get("addons", [])
+    except (OSError, ValueError):
+        return None
+    if "evals" not in addons or not (cwd / "execution" / "evals" / "learn.py").exists():
+        return None
+    if not (under_crucible() if crucible is None else crucible):
+        return None
+    transcript = Path(payload.get("transcript_path") or "")
+    if not transcript.is_file():
+        return None
+    events = turn_events(transcript)
+    for ev in events:
+        for b in ev["message"].get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "text" and "Save this as a test" in b.get("text", ""):
+                return None
+    first = events[0]["message"].get("content") if events else ""
+    first = first if isinstance(first, str) else " ".join(
+        b.get("text", "") for b in first or [] if isinstance(b, dict))
+    counts: dict[str, int] = {}
+    for ev in events:
+        if ev["type"] != "assistant":
+            continue
+        for b in ev["message"].get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_use":
+                inp = b.get("input") or {}
+                key = f"{b.get('name')}:{str(inp.get('command') or inp.get('file_path') or '')[:50]}"
+                counts[key] = counts.get(key, 0) + 1
+    if CORRECTION.search(first or ""):
+        return TEST_REASON.format(what="the user corrected you")
+    if any(v >= 3 for k, v in counts.items() if not k.endswith(":")):
+        return TEST_REASON.format(what="one step took 3 or more tries")
+    return None
+
+
 REASON = (
     "This task took {calls} tool calls and no recipe covered it. Before you finish, offer to save what "
     "worked so the next time takes 1-3 calls: reply with ONE ```answer card titled \"Save this as a "
@@ -159,6 +210,10 @@ REASON = (
 
 def main() -> None:
     payload = json.loads(sys.stdin.read() or "{}")
+    test = test_offer(payload)
+    if test:
+        print(json.dumps({"decision": "block", "reason": test}))
+        return
     ok, info = should_offer(payload)
     if ok:
         print(json.dumps({"decision": "block", "reason": REASON.format(**info)}))

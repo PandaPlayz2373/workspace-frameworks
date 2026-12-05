@@ -1,0 +1,4 @@
+{
+  "_comment": "Accounts that see beta add-ons (addon.py list/add). Evan is tfs on the mini and biery on the laptop; Carter is carter. Everyone else never sees a beta add-on.",
+  "users": ["tfs", "carter", "biery"]
+}

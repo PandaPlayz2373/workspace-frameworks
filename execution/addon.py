@@ -76,21 +76,69 @@ def busy(ws: Path, name: str) -> str | None:
     return None
 
 
+HOOK_MARK = "# --- DOE evals quick check (managed by addon.py) ---"
+HOOK_BLOCK = HOOK_MARK + """
+# After a commit that changes CLAUDE.md, a directive or a skill, run the quick eval subset in the background.
+# Instructions only: busy repos commit scripts all day, and each quick run costs two chats. At most once an hour.
+if git diff-tree --no-commit-id --name-only -r HEAD | grep -qE '^(CLAUDE.md|AGENTS.md|directives/|\\.claude/skills/)'; then
+  mkdir -p .tmp/evals
+  last=.tmp/evals/.last-quick
+  if [ ! -f "$last" ] || [ $(( $(date +%s) - $(stat -f %m "$last") )) -gt 3600 ]; then
+    touch "$last"
+    nohup python3 execution/evals/run.py --quick > .tmp/evals/quick-$(date +%Y%m%d-%H%M%S).log 2>&1 &
+  fi
+fi
+# --- end DOE evals ---
+"""
+
+
+def is_dev() -> bool:
+    import getpass
+    try:
+        users = json.loads((T.ADDONS_DIR / "devs.json").read_text())["users"]
+    except (OSError, ValueError, KeyError):
+        return False
+    return (os.environ.get("DOE_USER") or getpass.getuser()) in users
+
+
+def install_evals_hook(ws: Path, on: bool) -> str:
+    hooks = ws / ".git" / "hooks"
+    if not hooks.is_dir():
+        return "no git repo, so no post-commit quick check (run it by hand)"
+    hook = hooks / "post-commit"
+    text = hook.read_text() if hook.exists() else "#!/bin/sh\n"
+    start, end = text.find(HOOK_MARK), text.find("# --- end DOE evals ---")
+    if start >= 0 and end >= 0:
+        text = text[:start] + text[end + len("# --- end DOE evals ---\n"):]
+    if on:
+        text = text.rstrip("\n") + "\n" + HOOK_BLOCK
+    hook.write_text(text)
+    hook.chmod(0o755)
+    return "post-commit quick check " + ("installed" if on else "removed")
+
+
 def enabled(ws: Path) -> list[str]:
     return [n for n in T.addon_names(include_hidden=True) if T.addon_present(ws, n)]
 
 
 def cmd_list(ws: Path) -> int:
     on = enabled(ws)
+    dev = is_dev()
     for n in T.addon_names():
         spec = T.addon(n)
-        print(f"  {'✅ on ' if n in on else '   off'}  {n:<9} {spec['description']}")
+        if spec.get("beta") and not dev:
+            continue  # beta add-ons are for dev accounts only
+        tag = " (BETA)" if spec.get("beta") else ""
+        print(f"  {'✅ on ' if n in on else '   off'}  {n + tag:<16} {spec['description']}")
     print("\nAdd:    python3 /Users/tfs/directive-runner/execution/addon.py add <name>")
     return 0
 
 
 def cmd_add(ws: Path, name: str, dry: bool) -> int:
     spec = T.addon(name)
+    if spec.get("dev_only") and not is_dev():
+        print(f"✗ {name} is a beta add-on, available to dev accounts only.", file=sys.stderr)
+        return 1
     if spec.get("platform") and spec["platform"] != sys.platform:
         print(f"note: {name} needs launchd, so it only runs on the Mac mini. Adding the files anyway.")
     blobs = T.past_blobs()
@@ -113,6 +161,8 @@ def cmd_add(ws: Path, name: str, dry: bool) -> int:
             print(f"  .env     + {', '.join(added)}")
         if T.addon(n).get("post_add") == "google_oauth":
             print(f"  google   {copy_google_oauth(ws)}")
+        if T.addon(n).get("post_add") == "evals_hooks" and not dry:
+            print(f"  evals    {install_evals_hook(ws, True)}")
     T.write_state(ws, enabled(ws) + names)
     reindex(ws)
     print(f"\n{name} is on. Doc: docs/{name}.md\nNext: {spec.get('next', '')}")
@@ -155,6 +205,8 @@ def cmd_remove(ws: Path, name: str, dry: bool) -> int:
                 print(f"  kept     {rel}  (edited; delete it yourself if you mean to)")
     if dry:
         return 0
+    if "evals" in targets:
+        print(f"  evals    {install_evals_hook(ws, False)}")
     T.write_state(ws, [n for n in on if n not in targets])
     reindex(ws)
     print(f"\n{' + '.join(targets)} off. .env values were left as they are.")
