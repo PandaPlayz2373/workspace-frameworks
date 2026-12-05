@@ -127,8 +127,12 @@ def snapshot(root: Path, hash_max: int, force: bool) -> dict:
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dest = SNAPSHOT_ROOT / f"{root.name}-{stamp}"
-    if dest.exists():
-        raise RuntimeError(f"snapshot already exists: {dest}")
+    # Two folders can share a name (personal-manager in two places) and be
+    # snapshotted in the same second; suffix rather than refuse.
+    n = 2
+    while dest.exists():
+        dest = SNAPSHOT_ROOT / f"{root.name}-{stamp}-{n}"
+        n += 1
     # 0700: a faithful backup necessarily contains the folder's .env and tokens,
     # so the snapshot root must not be readable by anyone else on the machine.
     SNAPSHOT_ROOT.mkdir(parents=True, exist_ok=True)
