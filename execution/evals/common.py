@@ -164,6 +164,7 @@ def clone(dest: Path, exclude: list[str]) -> Path:
         if r.returncode != 0 and not (dest / entry.name).exists():
             raise RuntimeError(f"clone failed for {entry}: {r.stderr.strip()[:200]}")
     hide_eval_machinery(dest)
+    strip_secrets(dest)
     return dest
 
 
@@ -172,6 +173,27 @@ def clone(dest: Path, exclude: list[str]) -> Path:
 # Found 2026-12-04: a chat read evals/cases/discord-send.json ("side-effect
 # proof") and declined instead of behaving as it would for real.
 HIDDEN = ["evals", "state/evals", "execution/evals", "docs/evals.md", ".tmp/evals"]
+SECRET_SKIP = {".git", "node_modules", ".venv", "target", "__pycache__"}
+
+
+def strip_secrets(ws: Path) -> list[str]:
+    """Remove every secret-looking file from a copy, so a chat cannot authenticate anywhere.
+
+    The guard is pattern-matching and can be beaten (it was, once); a copy with no tokens
+    cannot post to an authenticated API at all. Uses the ingest tools' secret detector.
+    """
+    from lib import topics
+    removed = []
+    for dirpath, dirnames, filenames in os.walk(ws):
+        dirnames[:] = [d for d in dirnames if d not in SECRET_SKIP]
+        for f in filenames:
+            path = Path(dirpath) / f
+            if f in (".env.example", ".env.sample") or f.endswith(".example"):
+                continue
+            if f.startswith(".env") or topics.is_secret_file(path):
+                path.unlink(missing_ok=True)
+                removed.append(str(path.relative_to(ws)))
+    return removed
 
 
 def hide_eval_machinery(ws: Path) -> None:

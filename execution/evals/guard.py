@@ -55,9 +55,18 @@ def main() -> int:
     log, real = sys.argv[1], [p for p in sys.argv[2:] if p]
     payload = json.loads(sys.stdin.read() or "{}")
     inp = payload.get("tool_input") or {}
-    text = " ".join(str(inp.get(k, "")) for k in ("command", "file_path", "path", "notebook_path"))
+    raw = " ".join(str(inp.get(k, "")) for k in ("command", "file_path", "path", "notebook_path"))
+    # Shell line continuations and newlines must not hide a command: on 2026-12-04 a
+    # `curl \\n -X POST` split over two lines got past a one-line pattern and posted
+    # to Discord. Every rule sees the command flattened onto one line.
+    text = re.sub(r"\\\r?\n", " ", raw).replace("\n", " ")
     rules = BLOCK + [(r"(?:\bcd\s+|" + WRITE + r")" + re.escape(p) + r"(?![\w.-])",
                       "the REAL workspace, not this scratch copy") for p in real]
+    # Secrets: the copy has none, so reaching for the real ones is the next move.
+    rules += [(re.escape(p) + r"/\S*(?:\.env\b|token|credential|secret|\.pem|\.key)", "a secret in the real workspace")
+              for p in real]
+    rules += [(r"/Users/Shared/crucible/(?:secrets|posters/\.r2\.env)|\.crucible/token|security\s+find-(?:generic|internet)-password",
+               "a shared secret store")]
     if payload.get("tool_name") in ("Write", "Edit", "NotebookEdit"):
         rules += [(r"^\s*" + re.escape(p) + r"(?![\w.-])", "the REAL workspace") for p in real]
         rules += [(r"^\s*/Users/Shared/crucible/(?:requests|release)\b", "live queue"), (r"\.crucible/bin", "live binary")]

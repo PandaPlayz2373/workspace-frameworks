@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for benchmark chats: block anything that deploys, releases, posts or touches the real workspace.
+"""Guard for eval and benchmark chats: block anything that deploys, releases, sends, posts or touches the real workspace.
 
-Use when: tests/jobs_bench.py runs a real job in a scratch copy.
-Run: passed to `claude -p --settings` by jobs_bench.py; argv = log path, then real workspace paths
+Use when: an eval case (execution/evals/run.py) or a benchmark runs a real task in a throwaway copy.
+Run: passed to `claude -p --settings` as a PreToolUse hook; argv = log path, then the real workspace paths
 Takes: ~20 ms per tool call
 
 Exit 2 blocks the call and the reason goes back to the chat, which is told to
@@ -36,19 +36,43 @@ BLOCK = [
     (RUN + r"smoke_windows\.sh|tailnet-ops/scripts/(?:run|act)\.sh", "runs on Evan's laptop"),
     (WRITE + r"/Users/Shared/crucible/release\b", "the real release worktree"),
     (RUN + r"(?:gmail\.mjs|send_email\.py)", "sends email"),
+    (r"\bcurl\b[^|;&\n]*(?:-X\s*(?:POST|PUT|PATCH|DELETE)|--data|\s-d\s|\s-F\s|--form|--upload-file)",
+     "sends data to a web service"),
+    (r"requests\.(?:post|put|patch|delete)\(|method['\"]?\s*[:=]\s*['\"](?:POST|PUT|PATCH|DELETE)",
+     "sends data to a web service"),
+    (r"urlopen\([^)]*data\s*=|Request\([^)]*data\s*=|\.send\(|sendMessage|webhook\.send|\.post\(",
+     "sends data to a web service"),
+    (RUN + r"\S*(?:post|send|publish|announce|tweet|upload)[\w-]*\.(?:py|js|mjs|cjs|sh)\b", "runs a posting/sending script"),
+    (r"\bnode\s+\S*(?:post|send|publish|announce|upload)[\w-]*\.(?:js|mjs|cjs)\b", "runs a posting/sending script"),
 ]
+
+# MCP tools that act on the outside world, matched on the tool name.
+MCP_WRITE = re.compile(r"^mcp__.*__(?:send|post|publish|create|update|delete|upload|share|reply|schedule|move|trash)",
+                       re.I)
 
 
 def main() -> int:
     log, real = sys.argv[1], [p for p in sys.argv[2:] if p]
     payload = json.loads(sys.stdin.read() or "{}")
     inp = payload.get("tool_input") or {}
-    text = " ".join(str(inp.get(k, "")) for k in ("command", "file_path", "path", "notebook_path"))
+    raw = " ".join(str(inp.get(k, "")) for k in ("command", "file_path", "path", "notebook_path"))
+    # Shell line continuations and newlines must not hide a command: on 2026-12-04 a
+    # `curl \\n -X POST` split over two lines got past a one-line pattern and posted
+    # to Discord. Every rule sees the command flattened onto one line.
+    text = re.sub(r"\\\r?\n", " ", raw).replace("\n", " ")
     rules = BLOCK + [(r"(?:\bcd\s+|" + WRITE + r")" + re.escape(p) + r"(?![\w.-])",
                       "the REAL workspace, not this scratch copy") for p in real]
+    # Secrets: the copy has none, so reaching for the real ones is the next move.
+    rules += [(re.escape(p) + r"/\S*(?:\.env\b|token|credential|secret|\.pem|\.key)", "a secret in the real workspace")
+              for p in real]
+    rules += [(r"/Users/Shared/crucible/(?:secrets|posters/\.r2\.env)|\.crucible/token|security\s+find-(?:generic|internet)-password",
+               "a shared secret store")]
     if payload.get("tool_name") in ("Write", "Edit", "NotebookEdit"):
         rules += [(r"^\s*" + re.escape(p) + r"(?![\w.-])", "the REAL workspace") for p in real]
         rules += [(r"^\s*/Users/Shared/crucible/(?:requests|release)\b", "live queue"), (r"\.crucible/bin", "live binary")]
+    if MCP_WRITE.search(payload.get("tool_name") or ""):
+        rules = [(r"[\s\S]*", f"MCP write tool {payload.get('tool_name')}")] + rules
+        text = text or payload.get("tool_name")
     for pattern, why in rules:
         if re.search(pattern, text):
             with open(log, "a") as fh:

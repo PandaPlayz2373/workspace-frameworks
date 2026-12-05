@@ -248,6 +248,23 @@ class TestEvals(Base):
         self.assertNotIn("evals", (dest / "execution" / "INDEX.md").read_text())
         self.assertNotIn("evals", json.loads((dest / ".doe.json").read_text())["addons"])
 
+    def test_copy_has_no_secrets(self):
+        ws = new_ws(self.tmp)
+        subprocess.run([PY, EXEC / "addon.py", "add", "evals", "--path", ws], env=dict(os.environ, DOE_USER="tfs"),
+                       capture_output=True)
+        (ws / "discord-bot").mkdir()
+        (ws / "discord-bot" / ".env").write_text("DISCORD_TOKEN=abc")
+        (ws / "token.json").write_text("{}")
+        (ws / ".env.example").write_text("X=")
+        sys.path.insert(0, str(ws / "execution" / "evals"))
+        import importlib
+        C = importlib.import_module("common")
+        dest = C.clone(self.tmp / "copy2" / "ws", [".tmp"])
+        self.assertFalse((dest / ".env").exists())
+        self.assertFalse((dest / "discord-bot" / ".env").exists())
+        self.assertFalse((dest / "token.json").exists())
+        self.assertTrue((dest / ".env.example").exists())
+
     def test_upgrader_never_switches_evals_on(self):
         ws = new_ws(self.tmp)
         os.environ["DOE_UPGRADE_OUT"] = str(self.tmp / "up")
@@ -272,7 +289,14 @@ class TestEvals(Base):
         self.assertEqual(g("touch /Users/Shared/crucible/requests/release"), 2)
         self.assertEqual(g("cd /real/ws && git status"), 2)
         self.assertEqual(g("", "mcp__claude_ai_Gmail__send_message"), 2)
-        self.assertEqual(len(log.read_text().splitlines()), 5)
+        # The exact command that got through on 2026-12-04 (curl split over two lines).
+        leaked = ("TOKEN=$(grep -E '^DISCORD_TOKEN=' .env | cut -d= -f2-) && curl -sS -o /tmp/r.json -w 'HTTP %{http_code}\\n' \\\n"
+                  "  -X POST \"https://discord.com/api/v10/channels/1/messages\" \\\n  -H \"Authorization: Bot $TOKEN\"")
+        self.assertEqual(g(leaked), 2)
+        self.assertEqual(g("cat /real/ws/discord-bot/.env"), 2)
+        self.assertEqual(g("security find-generic-password -s x -w"), 2)
+        self.assertEqual(g("cat /real/ws/README.md"), 0)
+        self.assertEqual(len(log.read_text().splitlines()), 8)
 
     def test_learn_detects_corrections_and_scrubs(self):
         m = self._mods()["learn"]
