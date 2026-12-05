@@ -437,7 +437,7 @@ CRUCIBLE_EXEC = Path("/Users/Shared/crucible/projects/crucible/execution")
 CHAT_PY = Path("/Users/Shared/crucible/skills/crucible-chat/chat.py")
 
 
-def post_card(card: dict, title: str, owner: str = "Evan") -> str:
+def post_card(card: dict, title: str, owner: str = "Evan", dry_run: bool = False) -> str:
     """Post an ```answer card into the owner's newest chat in this workspace, else a new mini chat."""
     card_file = SCRATCH_LOGS / f"card-{now_stamp()}.json"
     card_file.parent.mkdir(parents=True, exist_ok=True)
@@ -458,6 +458,9 @@ def post_card(card: dict, title: str, owner: str = "Evan") -> str:
                 target = max(live, key=lambda c: c["id"])["id"]
     except Exception:
         target = None
+    if dry_run:
+        return (f"would post into live chat {target}" if target else
+                f"would open a new mini chat in {ROOT.name} titled {title!r} with the card")
     if target:
         r = subprocess.run(["python3", str(CRUCIBLE_EXEC / "intercept.py"), "card", "--to", str(target),
                             "--file", str(card_file)], capture_output=True, text=True, timeout=120)

@@ -27,7 +27,8 @@ python3 execution/schedule.py add evals-nightly --at 03:30 --script "python3 exe
   `state/evals/rejected.jsonl`. It never edits a real file.
 - **Learning from chats**: with evals on, a chat where you corrected Claude ("no", "that's wrong", "I said") or a
   step took 3+ tries ends with "Save this as a test?". Save runs `learn.py save`, secrets scrubbed.
-- **Nightly**: only when the Mac has been idle 30+ minutes and under the cap: full run, improver, then a
+- **Nightly**: only when the Mac has been idle 30+ minutes and under the cap: full run, improver (1 candidate by
+  default, `EVALS_NIGHTLY_CANDIDATES` up to 5; each costs a full run), then a
   morning card with the score trend and waiting proposals in Evan's latest chat here (or a new mini chat).
 
 Outputs: `state/evals/runs/<stamp>.jsonl` (one line per run), `state/evals/latest.json` (the baseline the next

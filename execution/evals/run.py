@@ -13,7 +13,8 @@ and transcripts under .tmp/evals/<stamp>/.
 
 --quick: the two cheapest non-held-out cases, once each (the post-commit check).
 --nightly: only when the Mac has been idle 30+ minutes; full run, then the
-improver, then a morning report card in Evan's latest chat here.
+improver (EVALS_NIGHTLY_CANDIDATES, default 1, at most 5), then a morning
+report card in Evan's latest chat here.
 --overlay FILE=PATH: run against a variant of a file (the improver uses this).
 """
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -160,7 +162,8 @@ def main() -> int:
 
     if args.nightly and not state.get("stopped"):
         import improve  # noqa: PLC0415
-        proposals = improve.improve(max_candidates=5, cap=args.cap, baseline=(stamp, results))
+        nightly_max = int(os.environ.get("EVALS_NIGHTLY_CANDIDATES", "1"))
+        proposals = improve.improve(max_candidates=min(nightly_max, 5), cap=args.cap, baseline=(stamp, results))
         card = improve.morning_card(summary, previous, proposals)
         print(C.post_card(card, f"Evals: {C.ROOT.name}"))
     return 0 if not state.get("stopped") else 3
