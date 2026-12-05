@@ -73,6 +73,9 @@ def run_one(case: dict, rep: int, stamp: str, model: str | None, overlay: dict, 
         events, wall = C.run_chat(ws, case["prompt"], guard_log, case.get("timeout", 600), model,
                                   [a.replace("{ws}", str(ws)) for a in case.get("extra_args", [])])
         (logs / f"{case['id']}-{rep}.jsonl").write_text("\n".join(json.dumps(e) for e in events))
+        fresh = C.usage_from_events(events)  # every chat reports current usage for free
+        if fresh:
+            C.record_usage(fresh)
         final = C.final_text(events)
         m = C.metrics(events, case.get("useful", ""), wall)
         blocked = [json.loads(l) for l in guard_log.read_text().splitlines()] if guard_log.exists() else []

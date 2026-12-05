@@ -86,13 +86,48 @@ def _fetch_usage() -> dict:
             "resets": ((u.get("seven_day") or {}).get("resets_at"))}
 
 
-def plan_usage(max_age: float = 60, stale_ok: float = 900) -> dict:
-    """Plan usage the way Claude Code's /usage reads it (read-only).
+def usage_from_events(events: list[dict]) -> dict | None:
+    """The newest rate_limit_event in a claude -p stream (what Crucible's usage bars read)."""
+    for ev in reversed(events):
+        if ev.get("type") != "rate_limit_event":
+            continue
+        windows = (ev.get("rate_limit_info") or {}).get("unifiedWindows") or {}
+        if not windows:
+            continue
+        pct = {k: float(v.get("utilization") or 0) * 100 for k, v in windows.items()}
+        return {"session": pct.get("five_hour", 0.0), "weekly": pct.get("seven_day", 0.0),
+                "binding": max(pct.values()), "windows": pct}
+    return None
 
-    Returns {"session": %, "weekly": %, "binding": the larger, "resets": iso}. One reading is
-    shared by every run on this Mac for max_age seconds (the endpoint answers 429 when polled
-    hard). If it can't be read, a reading up to stale_ok seconds old is used; older than that
-    raises, and the caller treats unknown usage as over the cap.
+
+def record_usage(data: dict) -> None:
+    USAGE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    USAGE_CACHE.write_text(json.dumps({"at": time.time(), "data": data}))
+
+
+def _probe_usage() -> dict | None:
+    """One tiny Haiku reply, only to read the usage it reports."""
+    empty = SCRATCH_LOGS / "judge-cwd"
+    empty.mkdir(parents=True, exist_ok=True)
+    p = subprocess.run([config.CLAUDE, "-p", "reply OK", "--output-format", "stream-json", "--verbose",
+                        "--tools", "", "--strict-mcp-config", "--settings", '{"outputStyle":"default"}'],
+                       cwd=empty, env=build_child_env({"ANTHROPIC_MODEL": "claude-haiku-5-5"}),
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+    events = []
+    for line in p.stdout.splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    return usage_from_events(events)
+
+
+def plan_usage(max_age: float = 300, stale_ok: float = 900) -> dict:
+    """Plan usage: {"session": %, "weekly": %, "binding": the larger, ...}. Read-only.
+
+    Order: a reading under max_age seconds old (every eval chat refreshes it for free),
+    then Claude Code's /usage endpoint, then one tiny Haiku reply, then a reading up to
+    stale_ok old. If none works it raises, and the caller treats that as over the cap.
     """
     cached = None
     try:
@@ -101,15 +136,18 @@ def plan_usage(max_age: float = 60, stale_ok: float = 900) -> dict:
             return cached["data"]
     except (OSError, ValueError, KeyError):
         cached = None
-    try:
-        data = _fetch_usage()
-    except Exception as exc:
-        if cached and time.time() - cached["at"] < stale_ok:
-            return {**cached["data"], "stale": True}
-        raise RuntimeError(f"cannot read plan usage ({exc})") from exc
-    USAGE_CACHE.parent.mkdir(parents=True, exist_ok=True)
-    USAGE_CACHE.write_text(json.dumps({"at": time.time(), "data": data}))
-    return data
+    errors = []
+    for source in (_fetch_usage, _probe_usage):
+        try:
+            data = source()
+            if data:
+                record_usage(data)
+                return data
+        except Exception as exc:
+            errors.append(f"{source.__name__}: {exc}")
+    if cached and time.time() - cached["at"] < stale_ok:
+        return {**cached["data"], "stale": True}
+    raise RuntimeError("cannot read plan usage (" + "; ".join(errors) + ")")
 
 
 # --- throwaway copies ------------------------------------------------------------
