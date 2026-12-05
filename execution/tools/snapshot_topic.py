@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat as _stat
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -82,6 +83,13 @@ def build_manifest(root: Path, hash_max: int) -> dict:
             except OSError:
                 continue
             record = {"size": stat.st_size, "mtime": int(stat.st_mtime)}
+            if not _stat.S_ISREG(stat.st_mode):
+                # A named pipe or socket is not data: opening a FIFO blocks
+                # until a writer appears (forever, in a snapshot) and would steal
+                # whatever a live process sends through it, such as a 2FA code.
+                record["special"] = _stat.filemode(stat.st_mode)[0]
+                files[rel] = record
+                continue
             if stat.st_size <= hash_max:
                 try:
                     record["sha256"] = _sha256(path)

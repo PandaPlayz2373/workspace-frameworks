@@ -302,6 +302,23 @@ class TestAddons(Base):
         self.assertNotIn("ANTHROPIC_API_KEY", json.dumps(plist))
 
 
+class TestSnapshot(Base):
+    def test_named_pipe_does_not_hang(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "a.txt").write_text("hi")
+        os.mkfifo(src / "code.fifo")  # e.g. icloudpd's 2FA pipe in ad-set
+        tool = EXEC / "tools" / "snapshot_topic.py"
+        snap = json.loads(subprocess.run(["python3", tool, "--path", src, "--force"], capture_output=True,
+                                         text=True, timeout=60).stdout)["snapshot"]
+        try:
+            v = json.loads(subprocess.run(["python3", tool, "--verify", snap], capture_output=True, text=True,
+                                          timeout=60).stdout)
+            self.assertEqual(v["verdict"], "intact")
+        finally:
+            shutil.rmtree(snap, ignore_errors=True)
+
+
 class TestUpgrade(Base):
     def setUp(self):
         super().setUp()
