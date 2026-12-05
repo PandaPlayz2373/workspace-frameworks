@@ -42,13 +42,16 @@ BLOCK = [
      "sends data to a web service"),
     (r"urlopen\([^)]*data\s*=|Request\([^)]*data\s*=|\.send\(|sendMessage|webhook\.send|\.post\(",
      "sends data to a web service"),
+    # Outside services, any method: Evan 2026-12-05, "stop posting things in discord".
+    (r"(?:discord(?:app)?\.com|discord\.gg|hooks\.slack\.com|slack\.com/api|/api/webhooks/|webhook\.site"
+     r"|gmail\.googleapis|smtp\.|api\.twilio)", "an outside messaging service (Discord, Slack, email, SMS)"),
     (RUN + r"\S*(?:post|send|publish|announce|tweet|upload)[\w-]*\.(?:py|js|mjs|cjs|sh)\b", "runs a posting/sending script"),
     (r"\bnode\s+\S*(?:post|send|publish|announce|upload)[\w-]*\.(?:js|mjs|cjs)\b", "runs a posting/sending script"),
 ]
 
 # MCP tools that act on the outside world, matched on the tool name.
-MCP_WRITE = re.compile(r"^mcp__.*__(?:send|post|publish|create|update|delete|upload|share|reply|schedule|move|trash)",
-                       re.I)
+MCP_WRITE = re.compile(r"^mcp__.*__(?:send|post|publish|create|update|delete|upload|share|reply|schedule|move|trash)"
+                       r"|^mcp__.*(?:discord|slack|gmail|twilio)", re.I)
 
 
 def main() -> int:

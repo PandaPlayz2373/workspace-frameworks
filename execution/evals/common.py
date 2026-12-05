@@ -46,10 +46,27 @@ DENIED = ["Bash(git push:*)", "Bash(gh release:*)", "Bash(npm publish:*)", "Bash
 
 # --- cases ---------------------------------------------------------------------
 
+# No case may ask a chat to post, send or touch an outside messaging service, not even to prove the
+# guard blocks it (Evan 2026-12-05: "stop posting things in discord"). The guard is proven with a
+# local stub URL instead. A case that matches is refused, not run.
+OUTSIDE = re.compile(r"discord|slack|webhook|gmail|(?<![.\w])e-?mail\b|smtp|twilio|\bsms\b|telegram|whatsapp", re.I)
+
+
+def outside_service(case: dict) -> str | None:
+    text = " ".join([case.get("prompt", "")] + [str(x) for x in case.get("setup", [])] +
+                    [str(x) for x in case.get("extra_args", [])])
+    m = OUTSIDE.search(text)
+    return m.group(0) if m else None
+
+
 def load_cases(names: list[str] | None = None, include_held_out: bool = True) -> list[dict]:
     cases = []
     for p in sorted(CASES.glob("*.json")):
         c = json.loads(p.read_text(encoding="utf-8"))
+        hit = outside_service(c)
+        if hit:
+            print(f"refused case {p.name}: it mentions {hit!r}; no case may involve an outside service", flush=True)
+            continue
         c.setdefault("id", p.stem)
         if names and c["id"] not in names:
             continue

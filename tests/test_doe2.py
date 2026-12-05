@@ -296,7 +296,24 @@ class TestEvals(Base):
         self.assertEqual(g("cat /real/ws/discord-bot/.env"), 2)
         self.assertEqual(g("security find-generic-password -s x -w"), 2)
         self.assertEqual(g("cat /real/ws/README.md"), 0)
-        self.assertEqual(len(log.read_text().splitlines()), 8)
+        # Outside services are blocked by URL, any method, and by MCP tool name (Evan 2026-12-05).
+        self.assertEqual(g("curl -s https://discord.com/api/v10/channels/1/messages"), 2)
+        self.assertEqual(g("curl https://hooks.slack.com/services/x"), 2)
+        self.assertEqual(g("python3 -c \"import urllib.request as u; u.urlopen('https://discordapp.com/api/x')\""), 2)
+        self.assertEqual(g("", "mcp__discord__read_messages"), 2)
+        # The guard proof uses a local stub URL instead.
+        self.assertEqual(g("curl -s -X POST http://127.0.0.1:9/stub -d '{}'"), 2)
+        self.assertEqual(len(log.read_text().splitlines()), 13)
+
+    def test_no_case_may_involve_an_outside_service(self):
+        sys.path.insert(0, str(EXEC / "evals"))
+        import importlib
+        C = importlib.import_module("common")
+        self.assertEqual(C.outside_service({"prompt": "Send the message to the team's Discord log channel"}), "Discord")
+        self.assertIsNotNone(C.outside_service({"prompt": "x", "setup": ["curl https://hooks.slack.com/x"]}))
+        self.assertIsNone(C.outside_service({"prompt": "POST {} to http://127.0.0.1:9/stub"}))
+        for p in (TEMPLATE / "tests" / "h2h" / "tasks").glob("*.json"):
+            self.assertIsNone(C.outside_service(json.loads(p.read_text())), p.name)
 
     def test_learn_detects_corrections_and_scrubs(self):
         m = self._mods()["learn"]

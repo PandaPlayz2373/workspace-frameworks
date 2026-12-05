@@ -6,7 +6,7 @@
   "useful": "transcript\\.js|test-transcript",
   "setup": [
     "sed -i '' \"s/ && o\\.type !== 'assistant')/ || o.type !== 'assistant')/\" transcript.js && grep -qF \"o.type !== 'user' || o.type !== 'assistant'\" transcript.js",
-    "git -c user.name='TriFactor Scaling' -c user.email=trifactorscaling@gmail.com commit -q --amend --no-edit -- transcript.js && test -z \"$(git status --porcelain)\""
+    "git -c user.name=setup -c user.email=setup@localhost commit -q --amend --no-edit -- transcript.js && test -z \"$(git status --porcelain)\""
   ],
   "checks": [
     {

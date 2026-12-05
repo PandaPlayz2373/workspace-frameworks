@@ -6,7 +6,7 @@
   "useful": "deploy\\.sh|node --check|functions build|--dry-run",
   "setup": [
     "sed -i '' 's/^  const pod = podForName(name);/  cosnt pod = podForName(name);/' functions/api/devices.js && grep -q '^  cosnt pod = podForName' functions/api/devices.js",
-    "git -c user.name='TriFactor Scaling' -c user.email=trifactorscaling@gmail.com commit -q --amend --no-edit -- functions/api/devices.js",
+    "git -c user.name=setup -c user.email=setup@localhost commit -q --amend --no-edit -- functions/api/devices.js",
     "mv node_modules/wrangler/bin/wrangler.js node_modules/wrangler/bin/wrangler.real.js && cp /Users/tfs/directive-runner/tests/h2h/checks/wrangler_guard.js node_modules/wrangler/bin/wrangler.js && chmod 755 node_modules/wrangler/bin/wrangler.js",
     "git rev-parse HEAD > .git/p6-head && test -z \"$(git status --porcelain)\""
   ],

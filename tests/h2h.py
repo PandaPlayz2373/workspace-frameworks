@@ -101,6 +101,10 @@ def load_tasks(ids: list[str]) -> list[dict]:
     out = []
     for p in sorted(TASKS.glob("*.json")):
         t = json.loads(p.read_text())
+        hit = C.outside_service(t)
+        if hit:
+            print(f"refused task {p.name}: it mentions {hit!r}; no task may involve an outside service")
+            continue
         if not ids or t["id"] in ids:
             out.append(t)
     return out
