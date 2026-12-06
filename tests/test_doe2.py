@@ -617,7 +617,14 @@ class TestUpgrade(Base):
             self.assertFalse((old / "directives" / "daily_digest.md").exists())
             self.assertFalse((old / "execution" / "bootstrap.py").exists())
             self.assertTrue((old / "execution" / "index.py").exists())
-            self.assertTrue(Path(applied["snapshot"]).exists(), "verified snapshot taken first")
+            snap = Path(applied["snapshot"])
+            self.assertTrue(snap.exists(), "verified snapshot taken first")
+            # Only what the upgrade changes is backed up; a whole-folder clone pins every later
+            # rewrite and held ~160 GB after the 2026-12-05 run.
+            self.assertTrue((snap / "CLAUDE.md").is_file(), "replaced file is backed up")
+            self.assertTrue((snap / "directives" / "daily_digest.md").is_file(), "removed file is backed up")
+            self.assertFalse((snap / ".env").exists(), "untouched files are not copied")
+            self.assertFalse((snap / "execution" / "tools" / "mine.py").exists())
         finally:
             shutil.rmtree(applied.get("snapshot", "/nonexistent"), ignore_errors=True)
 

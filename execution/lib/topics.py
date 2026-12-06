@@ -92,7 +92,7 @@ _REDACTIONS = (
     re.compile(r"-----BEGIN[^-]*PRIVATE KEY-----.*?-----END[^-]*PRIVATE KEY-----",
                re.DOTALL),
     # Prefixed UUID tokens: GHL private integration keys look like
-    # `pit-50e016d7-512b-...`, and the same shape is used by several vendors.
+    # `pit-xxxxxxxx-xxxx-...`, and the same shape is used by several vendors.
     re.compile(r"\b[a-z]{2,6}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
                r"[0-9a-f]{4}-[0-9a-f]{12}\b"),
     # Snowflake-style IDs (Discord guild/channel). 17+ digits, well clear of a

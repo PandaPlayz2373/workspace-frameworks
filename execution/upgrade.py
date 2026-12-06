@@ -16,8 +16,9 @@ Rules, in order of importance:
 - CONTEXT.md, CONTEXT-history.md, .env, OAuth files, the workspace's own
   directives and scripts are never touched. .venv is never deleted.
 - A template file the workspace's own code still mentions by name is kept.
-- Before writing anything: snapshot_topic.py --path, then --verify. No verified
-  snapshot, no upgrade.
+- Before writing anything: back up the files it will replace or remove (not the whole
+  folder: a whole-folder clone pins every later change and filled the disk 2026-12-05),
+  re-hash them. No verified backup, no upgrade.
 - A workspace with a live process or a LaunchAgent pointing into it is a
   blocker: the dry run shows every file it would change, and --apply skips it
   unless it is named with --include-blocked.
@@ -319,27 +320,54 @@ def detail(p: dict) -> str:
 
 # --- applying --------------------------------------------------------------------
 
-def snapshot(ws: Path) -> str:
-    tool = T.TEMPLATE / "execution" / "tools" / "snapshot_topic.py"
-    r = subprocess.run([sys.executable, str(tool), "--path", str(ws), "--force"],
-                       capture_output=True, text=True)
-    try:
-        snap = json.loads(r.stdout)["snapshot"]
-    except (ValueError, KeyError):
-        raise RuntimeError(f"snapshot failed: {r.stdout[-400:]} {r.stderr[-400:]}")
-    v = subprocess.run([sys.executable, str(tool), "--verify", snap], capture_output=True, text=True)
-    try:
-        ok = json.loads(v.stdout).get("ok")
-    except ValueError:
-        ok = False
-    if not ok:
-        raise RuntimeError(f"snapshot did not verify: {v.stdout[-600:]}")
-    return snap
+def snapshot(ws: Path, files: list[dict]) -> str:
+    """Back up only the files this upgrade will replace or remove, then re-hash them.
+
+    It used to clone the whole workspace. A clone is free until the original
+    changes, but every block later rewritten or deleted (renders, build caches,
+    git repacks) stays pinned by the clone. The 2026-12-05 run of 115 workspaces
+    held ~160 GB that way and filled the disk. The upgrade only writes template
+    files, so those files are the whole rollback; added files are listed so a
+    restore knows to delete them.
+    """
+    import hashlib
+    import shutil
+    from datetime import datetime, timezone
+
+    def sha(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    root = Path.home() / ".topic-snapshots"
+    dest = root / f"{ws.name}-upgrade-{stamp}"
+    n = 2
+    while dest.exists():
+        dest = root / f"{ws.name}-upgrade-{stamp}-{n}"
+        n += 1
+    dest.mkdir(parents=True)
+    root.chmod(0o700)
+    saved, added = {}, []
+    for f in files:
+        src = ws / f["path"]
+        if f["action"] == "add" and not src.exists():
+            added.append(f["path"])
+        elif f["action"] in ("replace", "remove") and src.is_file() and not src.is_symlink():
+            out = dest / f["path"]
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, out)
+            saved[f["path"]] = sha(src)
+    manifest = {"source": str(ws), "created_utc": stamp, "kind": "upgrade-files",
+                "saved": saved, "added": added}
+    (dest / "MANIFEST.json").write_text(json.dumps(manifest, indent=2))
+    bad = [rel for rel, h in saved.items() if sha(dest / rel) != h]
+    if bad:
+        raise RuntimeError(f"snapshot did not verify: {bad[:10]}")
+    return str(dest)
 
 
 def apply(p: dict) -> dict:
     ws = Path(p["workspace"])
-    snap = snapshot(ws)
+    snap = snapshot(ws, p["files"])
     blobs = T.past_blobs()
     core = T.core_paths()
     sources = dict(core)
