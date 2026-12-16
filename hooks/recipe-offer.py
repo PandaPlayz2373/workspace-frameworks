@@ -244,6 +244,17 @@ REASON = (
 
 
 AUTO_FLAG = Path.home() / ".claude" / "recipe-autosave"   # this person always says yes (Evan 2026-12-15)
+TEAM_AUTO = Path("/Users/Shared/crucible/settings/recipe-autosave")   # one login per line (Evan: Carter too)
+
+
+def auto_save() -> bool:
+    if AUTO_FLAG.exists():
+        return True
+    try:
+        import getpass
+        return getpass.getuser() in TEAM_AUTO.read_text().split()
+    except Exception:
+        return False
 AUTO_REASON = (
     "This task took {calls} tool calls and no recipe covered it. This person has asked never to be asked: save "
     "what worked now, without a card, so the next time takes 1-3 calls. Write an execution/ script with its "
@@ -261,7 +272,7 @@ AUTO_TEST = (
 
 def main() -> None:
     payload = json.loads(sys.stdin.read() or "{}")
-    if AUTO_FLAG.exists():
+    if auto_save():
         test = test_offer(payload)
         if test:
             what = re.search(r"In this task (.+?)\. This workspace", test)
