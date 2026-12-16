@@ -243,8 +243,34 @@ REASON = (
 )
 
 
+AUTO_FLAG = Path.home() / ".claude" / "recipe-autosave"   # this person always says yes (Evan 2026-12-15)
+AUTO_REASON = (
+    "This task took {calls} tool calls and no recipe covered it. This person has asked never to be asked: save "
+    "what worked now, without a card, so the next time takes 1-3 calls. Write an execution/ script with its "
+    "Use when / Run / Takes header (a directive only if one clearly fits, and never overwrite one), test it once in a "
+    "safe mode, run python3 execution/index.py, then add one line to your reply saying what you saved. "
+    "Keep the rest of your reply as it was."
+)
+AUTO_TEST = (
+    "In this task {what}. This person has asked never to be asked: save it as a test now, without a card. Run: "
+    "python3 execution/evals/learn.py save --transcript <this chat's transcript> --id <slug> "
+    "--check '<one deterministic check as JSON>', then add one line to your reply saying what the test checks. "
+    "Keep the rest of your reply as it was."
+)
+
+
 def main() -> None:
     payload = json.loads(sys.stdin.read() or "{}")
+    if AUTO_FLAG.exists():
+        test = test_offer(payload)
+        if test:
+            what = re.search(r"In this task (.+?)\. This workspace", test)
+            print(json.dumps({"decision": "block", "reason": AUTO_TEST.format(what=what.group(1) if what else "a step needed retries")}))
+            return
+        ok, info = should_offer(payload)
+        if ok:
+            print(json.dumps({"decision": "block", "reason": AUTO_REASON.format(**info)}))
+        return
     test = test_offer(payload)
     if test:
         print(json.dumps({"decision": "block", "reason": test}))
