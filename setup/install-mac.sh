@@ -40,6 +40,7 @@ fi
 #    this account's settings.json; a backup is written before any change.
 if [ -d /Users/tfs/shared ]; then
   cp "$HERE/hooks/recipe-offer.py" /Users/tfs/shared/recipe-offer.py
+  mkdir -p /Users/Shared/crucible/hooks && cp "$HERE/hooks/recipe-offer.py" /Users/Shared/crucible/hooks/recipe-offer.py   # teammates cannot read ~tfs
   python3 - "$HOME/.claude/settings.json" <<'PY'
 import json, shutil, sys, time
 path = sys.argv[1]
