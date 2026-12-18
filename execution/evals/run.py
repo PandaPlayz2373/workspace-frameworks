@@ -150,8 +150,10 @@ def main() -> int:
         stamp, results, state = run(cases, args.n, args.model, overlay, args.cap, args.parallel,
                                     "quick" if args.quick else "")
     except CapReached as exc:
-        print(f"✗ {exc}")
-        return 3
+        # 2026-12-17: the cap is policy, not a fault. Returning 3 made launchd and job-registry show every nightly
+        # eval as failed whenever the shared plan was over the cap; a skip is now exit 0 with a SKIPPED line.
+        print(f"SKIPPED: {exc}")
+        return 0
     summary = C.summarize(results)
     print(C.table(summary, previous))
     if state.get("stopped"):

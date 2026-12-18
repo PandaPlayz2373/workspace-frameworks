@@ -460,6 +460,9 @@ def main() -> int:
                 "pass" if r["passed"] else "FAIL")
             print(f"  {r['task']:<24} {r['contender']:<13} #{r['rep']}: {status} "
                   f"{r.get('wall_s', '')} s", flush=True)
+    if not results_path.exists():   # 2026-12-17: every job skipped (usage cap) -> nothing written; was a FileNotFoundError
+        print(f"SKIPPED: no run started{' (' + state['stopped'] + ')' if state.get('stopped') else ''}")
+        return 0
     rows = [json.loads(l) for l in results_path.read_text().splitlines() if l.strip()]
     print(summarize(rows))
     if state.get("stopped"):
